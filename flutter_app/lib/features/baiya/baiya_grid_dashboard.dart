@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/work_order_model.dart';
 import '../../data/repositories/firestore_repository.dart';
@@ -32,17 +33,26 @@ class BaiyaGridDashboard extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Green Valley Apartments · Baiya Grid',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          'Green Valley · Baiya Grid',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => context.go('/owner'),
+            child: const Text('Owner'),
+          ),
+          TextButton(
+            onPressed: () => context.go('/admin'),
+            child: const Text('Admin'),
+          ),
+        ],
       ),
       body: StreamBuilder<List<HouseUnitModel>>(
         stream: repo.watchApartmentHouses(apartmentId),
+        initialData: BaiyaFirestoreRepository.fallbackHouses,
         builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final houses = snapshot.data!;
+          final houses =
+              snapshot.data ?? BaiyaFirestoreRepository.fallbackHouses;
           final floors = <String, List<HouseUnitModel>>{};
           for (final h in houses) {
             floors.putIfAbsent(h.floorName, () => []).add(h);
@@ -68,7 +78,8 @@ class BaiyaGridDashboard extends ConsumerWidget {
                     GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 4,
                         crossAxisSpacing: 10,
                         mainAxisSpacing: 10,
@@ -80,7 +91,7 @@ class BaiyaGridDashboard extends ConsumerWidget {
                         final color = _resolveColor(house.currentStatus);
                         return InkWell(
                           borderRadius: BorderRadius.circular(14),
-                          onTap: () {},
+                          onTap: () => context.push('/baiya/order/${house.doorNumber}'),
                           child: Container(
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
@@ -95,7 +106,7 @@ class BaiyaGridDashboard extends ConsumerWidget {
                                     '[${house.doorNumber}]',
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
-                                      fontSize: 17,
+                                      fontSize: 16,
                                       color: color,
                                     ),
                                   ),

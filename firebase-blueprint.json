@@ -1,0 +1,234 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Application user profile supporting Baiya, House Owner, and Admin roles.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "role": { "type": "string", "enum": ["baiya", "house_owner", "admin"] },
+        "preferredLanguage": { "type": "string", "maxLength": 40 },
+        "apartmentId": { "type": "string", "maxLength": 128 },
+        "apartmentName": { "type": "string", "maxLength": 160 },
+        "houseId": { "type": "string", "maxLength": 128 },
+        "doorNumber": { "type": "string", "maxLength": 20 },
+        "floorName": { "type": "string", "maxLength": 60 },
+        "isActive": { "type": "boolean" },
+        "notificationEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "name", "role", "preferredLanguage", "isActive"]
+    },
+    "Apartment": {
+      "title": "Apartment",
+      "description": "Apartment complex managed by Admin with assigned Baiyas and houses.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 300 },
+        "floorsCount": { "type": "number" },
+        "totalHouses": { "type": "number" },
+        "assignedBaiyaId": { "type": "string", "maxLength": 128 },
+        "assignedBaiyaName": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "floorsCount", "totalHouses", "isActive"]
+    },
+    "House": {
+      "title": "House",
+      "description": "Individual apartment house unit displayed on the Baiya door-number grid.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "apartmentId": { "type": "string", "maxLength": 128 },
+        "floorName": { "type": "string", "maxLength": 60 },
+        "floorOrder": { "type": "number" },
+        "doorNumber": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "currentStatus": { "type": "string", "enum": ["grey", "orange", "blue", "green", "red"] },
+        "pendingRequestsCount": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "apartmentId", "floorName", "floorOrder", "doorNumber", "currentStatus", "pendingRequestsCount"]
+    },
+    "WorkOrder": {
+      "title": "WorkOrder",
+      "description": "Helper service request with multilingual translation, AI work assessment, and dynamic pricing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "maxLength": 64 },
+        "apartmentId": { "type": "string", "maxLength": 128 },
+        "apartmentName": { "type": "string", "maxLength": 160 },
+        "houseId": { "type": "string", "maxLength": 128 },
+        "doorNumber": { "type": "string", "maxLength": 20 },
+        "floorName": { "type": "string", "maxLength": 60 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "assignedBaiyaId": { "type": "string", "maxLength": 128 },
+        "assignedBaiyaName": { "type": "string", "maxLength": 120 },
+        "originalText": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "originalLanguage": { "type": "string", "maxLength": 40 },
+        "translatedText": { "type": "string", "maxLength": 2000 },
+        "targetLanguage": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["new", "accepted", "in_progress", "completed", "rejected", "cancelled"] },
+        "isUrgent": { "type": "boolean" },
+        "pricingRuleVersion": { "type": "number" },
+        "adminVerificationStatus": { "type": "string", "enum": ["not_required", "pending", "approved", "overridden"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "billed", "paid"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "requestId", "apartmentId", "houseId", "doorNumber", "ownerId", "originalText", "status"]
+    },
+    "WorkOrderHistory": {
+      "title": "WorkOrderHistory",
+      "description": "Audit trail entry for work order lifecycle transitions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "workOrderId": { "type": "string", "maxLength": 128 },
+        "apartmentId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "workOrderId", "actorId", "action", "createdAt"]
+    },
+    "PricingRule": {
+      "title": "PricingRule",
+      "description": "Configurable AI dynamic pricing rules and platform fee settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "version": { "type": "number" },
+        "baseCharge": { "type": "number" },
+        "timeRatePerMinute": { "type": "number" },
+        "waitingRatePerMinute": { "type": "number" },
+        "travelRatePerKm": { "type": "number" },
+        "weightRatePerKg": { "type": "number" },
+        "minimumPayment": { "type": "number" },
+        "maximumPayment": { "type": "number" },
+        "deviationThresholdPercent": { "type": "number" },
+        "platformFeeModel": { "type": "string", "enum": ["fixed", "percentage", "subscription"] },
+        "platformFeeFixed": { "type": "number" },
+        "platformFeePercentage": { "type": "number" },
+        "monthlySubscriptionFee": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "version", "baseCharge", "timeRatePerMinute", "travelRatePerKm", "minimumPayment", "maximumPayment", "platformFeeModel"]
+    },
+    "BaiyaSettlement": {
+      "title": "BaiyaSettlement",
+      "description": "Monthly financial settlement record for a Baiya.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "baiyaId": { "type": "string", "maxLength": 128 },
+        "baiyaName": { "type": "string", "maxLength": 120 },
+        "apartmentId": { "type": "string", "maxLength": 128 },
+        "apartmentName": { "type": "string", "maxLength": 160 },
+        "monthKey": { "type": "string", "maxLength": 20 },
+        "totalJobsCompleted": { "type": "number" },
+        "totalEarnings": { "type": "number" },
+        "advances": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "netPayable": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid"] },
+        "transactionRef": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "baiyaId", "apartmentId", "monthKey", "totalJobsCompleted", "totalEarnings", "netPayable", "paymentStatus"]
+    },
+    "OwnerBill": {
+      "title": "OwnerBill",
+      "description": "Monthly service statement for a House Owner separating Baiya payments and platform fees.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "apartmentId": { "type": "string", "maxLength": 128 },
+        "apartmentName": { "type": "string", "maxLength": 160 },
+        "houseId": { "type": "string", "maxLength": 128 },
+        "doorNumber": { "type": "string", "maxLength": 20 },
+        "monthKey": { "type": "string", "maxLength": 20 },
+        "completedJobsCount": { "type": "number" },
+        "baiyaServicePayments": { "type": "number" },
+        "platformFees": { "type": "number" },
+        "totalPayable": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "outstandingAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerId", "apartmentId", "doorNumber", "monthKey", "baiyaServicePayments", "platformFees", "totalPayable", "paymentStatus"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Role-targeted push/in-app notification for work order events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recipientRole": { "type": "string", "enum": ["baiya", "house_owner", "admin", "all"] },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "apartmentId": { "type": "string", "maxLength": 128 },
+        "workOrderId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "recipientRole", "title", "message", "isRead", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles for Baiyas, House Owners, and Admins."
+    },
+    "/apartments/{apartmentId}": {
+      "schema": { "$ref": "#/entities/Apartment" },
+      "description": "Apartment complexes configured in the BAIYA platform."
+    },
+    "/houses/{houseId}": {
+      "schema": { "$ref": "#/entities/House" },
+      "description": "Individual door units in apartments shown on the Baiya grid."
+    },
+    "/work_orders/{workOrderId}": {
+      "schema": { "$ref": "#/entities/WorkOrder" },
+      "description": "Work orders created by House Owners and fulfilled by Baiyas."
+    },
+    "/work_order_history/{historyId}": {
+      "schema": { "$ref": "#/entities/WorkOrderHistory" },
+      "description": "Audit log of work order status changes."
+    },
+    "/pricing_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/PricingRule" },
+      "description": "AI dynamic pricing parameters and platform fee models."
+    },
+    "/baiya_settlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/BaiyaSettlement" },
+      "description": "Monthly Baiya earnings and settlement statements."
+    },
+    "/owner_bills/{billId}": {
+      "schema": { "$ref": "#/entities/OwnerBill" },
+      "description": "Monthly House Owner billing statements."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app and push notifications for Baiya, House Owner, and Admin."
+    }
+  }
+}

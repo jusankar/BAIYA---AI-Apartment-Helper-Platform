@@ -1,0 +1,237 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && request.auth.token.email == 'jusankar@gmail.com';
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'preferredLanguage', 'isActive']) &&
+        data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'preferredLanguage', 'apartmentId', 'apartmentName', 'houseId', 'doorNumber', 'floorName', 'isActive', 'notificationEnabled', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.role is string && (data.role == 'baiya' || data.role == 'house_owner' || data.role == 'admin') &&
+        data.preferredLanguage is string && data.preferredLanguage.size() >= 1 && data.preferredLanguage.size() <= 40 &&
+        data.isActive is bool;
+    }
+
+    function isValidApartment(data) {
+      return data.keys().hasAll(['id', 'name', 'floorsCount', 'totalHouses', 'isActive']) &&
+        data.keys().hasOnly(['id', 'name', 'address', 'floorsCount', 'totalHouses', 'assignedBaiyaId', 'assignedBaiyaName', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.floorsCount is number && data.floorsCount >= 1 && data.floorsCount <= 100 &&
+        data.totalHouses is number && data.totalHouses >= 1 && data.totalHouses <= 2000 &&
+        data.isActive is bool;
+    }
+
+    function isValidHouse(data) {
+      return data.keys().hasAll(['id', 'apartmentId', 'floorName', 'floorOrder', 'doorNumber', 'currentStatus', 'pendingRequestsCount']) &&
+        data.keys().hasOnly(['id', 'apartmentId', 'floorName', 'floorOrder', 'doorNumber', 'ownerId', 'ownerName', 'currentStatus', 'pendingRequestsCount', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.apartmentId is string && data.apartmentId.size() >= 1 && data.apartmentId.size() <= 128 &&
+        data.floorName is string && data.floorName.size() >= 1 && data.floorName.size() <= 60 &&
+        data.floorOrder is number &&
+        data.doorNumber is string && data.doorNumber.size() >= 1 && data.doorNumber.size() <= 20 &&
+        data.currentStatus is string && (data.currentStatus == 'grey' || data.currentStatus == 'orange' || data.currentStatus == 'blue' || data.currentStatus == 'green' || data.currentStatus == 'red') &&
+        data.pendingRequestsCount is number && data.pendingRequestsCount >= 0;
+    }
+
+    function isValidWorkOrder(data) {
+      return data.keys().hasAll(['id', 'requestId', 'apartmentId', 'houseId', 'doorNumber', 'ownerId', 'originalText', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'requestId', 'apartmentId', 'apartmentName', 'houseId', 'doorNumber', 'floorName',
+          'ownerId', 'ownerName', 'assignedBaiyaId', 'assignedBaiyaName', 'originalText', 'originalLanguage',
+          'translatedText', 'targetLanguage', 'hasVoiceRecording', 'voiceBase64', 'translatedVoiceBase64',
+          'isUrgent', 'status', 'rejectionReason', 'completionRemarks', 'unexpectedComplexityFlag',
+          'unexpectedComplexityNote', 'aiAssessment', 'estimatedPricing', 'actualParameters', 'finalPricing',
+          'pricingRuleVersion', 'adminVerificationStatus', 'adminOverrideReason', 'paymentStatus',
+          'receivedAt', 'acceptedAt', 'startedAt', 'completedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.requestId is string && data.requestId.size() >= 1 && data.requestId.size() <= 64 &&
+        data.apartmentId is string && data.apartmentId.size() >= 1 && data.apartmentId.size() <= 128 &&
+        data.houseId is string && data.houseId.size() >= 1 && data.houseId.size() <= 128 &&
+        data.doorNumber is string && data.doorNumber.size() >= 1 && data.doorNumber.size() <= 20 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.originalText is string && data.originalText.size() >= 1 && data.originalText.size() <= 2000 &&
+        data.status is string && (
+          data.status == 'new' || data.status == 'accepted' || data.status == 'in_progress' ||
+          data.status == 'completed' || data.status == 'rejected' || data.status == 'cancelled'
+        );
+    }
+
+    function isValidWorkOrderHistory(data) {
+      return data.keys().hasAll(['id', 'workOrderId', 'actorId', 'action', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'workOrderId', 'apartmentId', 'actorId', 'actorName', 'actorRole', 'action', 'previousStatus', 'newStatus', 'note', 'createdAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.workOrderId is string && data.workOrderId.size() >= 1 && data.workOrderId.size() <= 128 &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
+    }
+
+    function isValidPricingRule(data) {
+      return data.keys().hasAll(['id', 'version', 'baseCharge', 'timeRatePerMinute', 'travelRatePerKm', 'minimumPayment', 'maximumPayment', 'platformFeeModel']) &&
+        data.keys().hasOnly([
+          'id', 'version', 'isActive', 'baseCharge', 'timeRatePerMinute', 'waitingRatePerMinute',
+          'travelRatePerKm', 'effortMultipliers', 'weightRatePerKg', 'complexityCharges',
+          'specialConditionCharges', 'minimumPayment', 'maximumPayment', 'deviationThresholdPercent',
+          'roundingRule', 'serviceProfiles', 'platformFeeModel', 'platformFeeFixed',
+          'platformFeePercentage', 'monthlySubscriptionFee', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.version is number && data.version >= 1 &&
+        data.baseCharge is number && data.baseCharge >= 0 &&
+        data.timeRatePerMinute is number && data.timeRatePerMinute >= 0 &&
+        data.travelRatePerKm is number && data.travelRatePerKm >= 0 &&
+        data.minimumPayment is number && data.minimumPayment >= 0 &&
+        data.maximumPayment is number && data.maximumPayment >= data.minimumPayment &&
+        data.platformFeeModel is string && (
+          data.platformFeeModel == 'fixed' || data.platformFeeModel == 'percentage' || data.platformFeeModel == 'subscription'
+        );
+    }
+
+    function isValidBaiyaSettlement(data) {
+      return data.keys().hasAll(['id', 'baiyaId', 'apartmentId', 'monthKey', 'totalJobsCompleted', 'totalEarnings', 'netPayable', 'paymentStatus']) &&
+        data.keys().hasOnly([
+          'id', 'baiyaId', 'baiyaName', 'apartmentId', 'apartmentName', 'monthKey',
+          'totalJobsCompleted', 'serviceWiseCounts', 'totalEarnings', 'advances',
+          'amountPaid', 'netPayable', 'paymentStatus', 'paymentDate', 'transactionRef', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.baiyaId is string && data.baiyaId.size() >= 1 && data.baiyaId.size() <= 128 &&
+        data.apartmentId is string && data.apartmentId.size() >= 1 && data.apartmentId.size() <= 128 &&
+        data.monthKey is string && data.monthKey.size() >= 1 && data.monthKey.size() <= 20 &&
+        data.totalJobsCompleted is number && data.totalJobsCompleted >= 0 &&
+        data.totalEarnings is number && data.totalEarnings >= 0 &&
+        data.netPayable is number &&
+        data.paymentStatus is string && (data.paymentStatus == 'pending' || data.paymentStatus == 'paid');
+    }
+
+    function isValidOwnerBill(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'apartmentId', 'doorNumber', 'monthKey', 'baiyaServicePayments', 'platformFees', 'totalPayable', 'paymentStatus']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'apartmentId', 'apartmentName', 'houseId', 'doorNumber',
+          'monthKey', 'completedJobsCount', 'baiyaServicePayments', 'platformFees', 'totalPayable',
+          'amountPaid', 'outstandingAmount', 'paymentStatus', 'paymentDate', 'transactionRef', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.apartmentId is string && data.apartmentId.size() >= 1 && data.apartmentId.size() <= 128 &&
+        data.doorNumber is string && data.doorNumber.size() >= 1 && data.doorNumber.size() <= 20 &&
+        data.monthKey is string && data.monthKey.size() >= 1 && data.monthKey.size() <= 20 &&
+        data.baiyaServicePayments is number && data.baiyaServicePayments >= 0 &&
+        data.platformFees is number && data.platformFees >= 0 &&
+        data.totalPayable is number && data.totalPayable >= 0 &&
+        data.paymentStatus is string && (data.paymentStatus == 'pending' || data.paymentStatus == 'paid');
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientRole', 'title', 'message', 'isRead', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'recipientRole', 'recipientId', 'apartmentId', 'workOrderId', 'title', 'message', 'type', 'isRead', 'createdAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.recipientRole is string && (data.recipientRole == 'baiya' || data.recipientRole == 'house_owner' || data.recipientRole == 'admin' || data.recipientRole == 'all') &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.isRead is bool &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
+    }
+
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isBootstrappedAdmin() || existing().isActive == true);
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || existing().isActive == true || isBootstrappedAdmin());
+      allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming());
+      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) && (request.auth.uid == userId || isBootstrappedAdmin() || incoming().isActive == true);
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    match /apartments/{apartmentId} {
+      allow get: if isSignedIn() && isValidId(apartmentId);
+      allow list: if isSignedIn() && (existing().isActive == true || existing().isActive == false);
+      allow create: if isSignedIn() && isValidId(apartmentId) && isValidApartment(incoming());
+      allow update: if isSignedIn() && isValidId(apartmentId) && isValidApartment(incoming());
+      allow delete: if isBootstrappedAdmin() && isValidId(apartmentId);
+    }
+
+    match /houses/{houseId} {
+      allow get: if isSignedIn() && isValidId(houseId);
+      allow list: if isSignedIn() && existing().pendingRequestsCount >= 0;
+      allow create: if isSignedIn() && isValidId(houseId) && isValidHouse(incoming());
+      allow update: if isSignedIn() && isValidId(houseId) && isValidHouse(incoming());
+      allow delete: if isBootstrappedAdmin() && isValidId(houseId);
+    }
+
+    match /work_orders/{workOrderId} {
+      allow get: if isSignedIn() && isValidId(workOrderId);
+      allow list: if isSignedIn() && existing().originalText.size() >= 1;
+      allow create: if isSignedIn() && isValidId(workOrderId) && isValidWorkOrder(incoming());
+      allow update: if isSignedIn() && isValidId(workOrderId) && isValidWorkOrder(incoming());
+      allow delete: if isBootstrappedAdmin() && isValidId(workOrderId);
+    }
+
+    match /work_order_history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId);
+      allow list: if isSignedIn() && existing().action.size() >= 1;
+      allow create: if isSignedIn() && isValidId(historyId) && isValidWorkOrderHistory(incoming());
+      allow update: if isSignedIn() && isValidId(historyId) && isValidWorkOrderHistory(incoming());
+      allow delete: if isBootstrappedAdmin() && isValidId(historyId);
+    }
+
+    match /pricing_rules/{ruleId} {
+      allow get: if isSignedIn() && isValidId(ruleId);
+      allow list: if isSignedIn() && existing().version >= 1;
+      allow create: if isSignedIn() && isValidId(ruleId) && isValidPricingRule(incoming());
+      allow update: if isSignedIn() && isValidId(ruleId) && isValidPricingRule(incoming());
+      allow delete: if isBootstrappedAdmin() && isValidId(ruleId);
+    }
+
+    match /baiya_settlements/{settlementId} {
+      allow get: if isSignedIn() && isValidId(settlementId);
+      allow list: if isSignedIn() && existing().totalJobsCompleted >= 0;
+      allow create: if isSignedIn() && isValidId(settlementId) && isValidBaiyaSettlement(incoming());
+      allow update: if isSignedIn() && isValidId(settlementId) && isValidBaiyaSettlement(incoming());
+      allow delete: if isBootstrappedAdmin() && isValidId(settlementId);
+    }
+
+    match /owner_bills/{billId} {
+      allow get: if isSignedIn() && isValidId(billId);
+      allow list: if isSignedIn() && existing().totalPayable >= 0;
+      allow create: if isSignedIn() && isValidId(billId) && isValidOwnerBill(incoming());
+      allow update: if isSignedIn() && isValidId(billId) && isValidOwnerBill(incoming());
+      allow delete: if isBootstrappedAdmin() && isValidId(billId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId);
+      allow list: if isSignedIn() && existing().title.size() >= 1;
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming());
+      allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming());
+      allow delete: if isSignedIn() && isValidId(notificationId);
+    }
+  }
+}

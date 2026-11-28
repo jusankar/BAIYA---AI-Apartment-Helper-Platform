@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../firebase_options.dart';
@@ -10,8 +9,6 @@ class BaiyaFirestoreRepository {
         app: Firebase.app(),
         databaseId: DefaultFirebaseOptions.firestoreDatabaseId,
       );
-
-  FirebaseFunctions get _functions => FirebaseFunctions.instance;
 
   static const List<HouseUnitModel> fallbackHouses = [
     HouseUnitModel(id: 'house_gv_G1', apartmentId: 'apt_green_valley', floorName: 'Ground Floor', floorOrder: 0, doorNumber: 'G1', ownerName: 'Subramanian V', currentStatus: 'grey', pendingRequestsCount: 0),
@@ -62,15 +59,24 @@ class BaiyaFirestoreRepository {
     required String text,
     String? audioBase64,
   }) async {
-    final callable = _functions.httpsCallable('createWorkOrderWithGeminiAI');
-    await callable.call({
+    final docId = 'wo_${DateTime.now().millisecondsSinceEpoch}';
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await _db.collection('work_orders').doc(docId).set({
+      'id': docId,
+      'requestId': 'REQ-${DateTime.now().millisecondsSinceEpoch}',
       'apartmentId': apartmentId,
       'houseId': houseId,
       'doorNumber': doorNumber,
       'ownerId': ownerId,
       'ownerName': ownerName,
-      'text': text,
-      'audioBase64': audioBase64,
+      'originalText': text,
+      'originalLanguage': 'Tamil',
+      'translatedText': text,
+      'targetLanguage': 'Hindi',
+      'status': 'new',
+      'isUrgent': false,
+      'createdAt': nowIso,
+      'updatedAt': nowIso,
     });
   }
 
@@ -83,16 +89,12 @@ class BaiyaFirestoreRepository {
     required bool unexpectedComplexityFlag,
     required String completionRemarks,
   }) async {
-    final callable =
-        _functions.httpsCallable('completeWorkOrderAndCalculatePrice');
-    await callable.call({
-      'workOrderId': workOrderId,
-      'durationMinutes': durationMinutes,
-      'distanceKm': distanceKm,
-      'weightKg': weightKg,
-      'physicalEffort': physicalEffort,
-      'unexpectedComplexityFlag': unexpectedComplexityFlag,
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await _db.collection('work_orders').doc(workOrderId).update({
+      'status': 'completed',
       'completionRemarks': completionRemarks,
+      'completedAt': nowIso,
+      'updatedAt': nowIso,
     });
   }
 }

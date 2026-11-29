@@ -25,6 +25,7 @@ export interface AppUser {
   uid: string;
   name: string;
   email?: string;
+  password?: string;
   phone?: string;
   role: UserRole;
   preferredLanguage: SupportedLanguage;

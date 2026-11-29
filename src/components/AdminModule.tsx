@@ -100,6 +100,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
   // User registration form state
   const [newUserName, setNewUserName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserPhone, setNewUserPhone] = useState('');
   const [newUserRole, setNewUserRole] = useState<UserRole>('house_owner');
   const [newUserLang, setNewUserLang] = useState<SupportedLanguage>('Tamil');
@@ -194,19 +195,22 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUserName.trim()) return;
+    if (!newUserName.trim() || !newUserEmail.trim() || !newUserPassword.trim()) return;
     const apt = apartments.find((a) => a.id === newUserAptId);
     const uid = `user_${Date.now()}`;
+    const door = newUserRole === 'house_owner' ? newUserDoor.toUpperCase() : undefined;
     await onSaveUser({
       uid,
       name: newUserName.trim(),
-      email: newUserEmail.trim() || `${uid}@baiya.app`,
+      email: newUserEmail.trim().toLowerCase(),
+      password: newUserPassword.trim(),
       phone: newUserPhone.trim() || '+91 98400 00000',
       role: newUserRole,
       preferredLanguage: newUserLang,
       apartmentId: newUserAptId,
       apartmentName: apt?.name || 'Green Valley Apartments',
-      doorNumber: newUserRole === 'house_owner' ? newUserDoor : undefined,
+      houseId: door ? `house_gv_${door}` : undefined,
+      doorNumber: door,
       isActive: true,
       notificationEnabled: true,
       createdAt: new Date().toISOString(),
@@ -214,6 +218,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
     });
     setNewUserName('');
     setNewUserEmail('');
+    setNewUserPassword('');
     setNewUserPhone('');
   };
 
@@ -779,7 +784,33 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
               )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Phone Number
+                  Login Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={newUserEmail}
+                  onChange={(e) => setNewUserEmail(e.target.value)}
+                  placeholder="e.g. ramesh@baiya.com or g3@owner.com"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Login Password
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newUserPassword}
+                  onChange={(e) => setNewUserPassword(e.target.value)}
+                  placeholder="e.g. 123456"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Phone Number (Optional)
                 </label>
                 <input
                   type="text"
@@ -793,20 +824,20 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
                 type="submit"
                 className="w-full min-h-[44px] px-4 py-2.5 bg-slate-900 text-white text-xs font-bold rounded-xl"
               >
-                Register User
+                Create Account
               </button>
             </form>
           </div>
 
           <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-5">
             <h2 className="text-base font-bold text-slate-900 mb-4">
-              Registered Platform Users ({users.length})
+              Registered Platform Accounts ({users.length})
             </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs text-slate-500">
-                    <th className="py-2.5 pr-3">Name</th>
+                    <th className="py-2.5 pr-3">Name & Credentials</th>
                     <th className="py-2.5 pr-3">Role</th>
                     <th className="py-2.5 pr-3">Language</th>
                     <th className="py-2.5 pr-3">Apartment / Door</th>
@@ -818,8 +849,8 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
                     <tr key={u.uid} className="hover:bg-slate-50">
                       <td className="py-3 pr-3 font-semibold text-slate-900">
                         {u.name}
-                        <div className="text-xs text-slate-500 font-normal">
-                          {u.phone || u.email}
+                        <div className="text-xs text-slate-500 font-mono">
+                          Email: {u.email} | Pass: {u.password || '123456'}
                         </div>
                       </td>
                       <td className="py-3 pr-3 text-xs font-semibold uppercase text-slate-700">

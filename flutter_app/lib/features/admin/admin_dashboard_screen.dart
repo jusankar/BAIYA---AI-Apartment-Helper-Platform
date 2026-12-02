@@ -6,8 +6,8 @@ import '../../data/models/work_order_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/firestore_repository.dart';
 
-/// Module 3: Admin Console with Fixed Bottom Menu:
-/// Tab 0: Dashboard (10 Summary KPIs)
+/// Module 3: Admin Console with Fixed Bottom Menu (100% Database-Backed):
+/// Tab 0: Dashboard (10 Summary KPIs from live Firestore data)
 /// Tab 1: Accounts (Add Baiya & Owner against selected Apartment, Block & Door)
 /// Tab 2: Apartments & Grid Layout (Add Apartments + Configure Block Name & Door Numbers)
 /// Tab 3: Work Orders Monitor
@@ -29,7 +29,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   final _passwordCtrl = TextEditingController();
   String _selectedRole = 'baiya'; // 'baiya' | 'house_owner'
   String _selectedLanguage = 'Hindi';
-  String _selectedAccountApartmentId = 'apt_doshi_manor';
+  String? _selectedAccountApartmentId;
   String? _selectedAccountBlock;
   String? _selectedAccountDoor;
   bool _creatingAccount = false;
@@ -37,7 +37,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   // Apartment & Door Grid Layout Configurator controllers (Tab 2)
   final _newApartmentNameCtrl = TextEditingController();
   final _newApartmentAddressCtrl = TextEditingController();
-  String _selectedConfigApartmentId = 'apt_doshi_manor';
+  String? _selectedConfigApartmentId;
   final _blockNameCtrl = TextEditingController();
   final _doorNumbersCtrl = TextEditingController();
 
@@ -76,7 +76,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please enter an Apartment Name (e.g. Doshi Manor).'),
+          content: Text('Please enter an Apartment Name.'),
           backgroundColor: Color(0xFFDC2626),
         ),
       );
@@ -103,18 +103,18 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Added Apartment "${created.name}". Now configure its Blocks & Door Numbers below!',
+          'Saved Apartment "${created.name}" to database. Now configure its Blocks & Door Numbers below.',
         ),
         backgroundColor: const Color(0xFF16A34A),
       ),
     );
   }
 
-  Future<void> _handleAddBlockAndDoors() async {
+  Future<void> _handleAddBlockAndDoors(String apartmentId) async {
     final blockName = _blockNameCtrl.text.trim();
     final rawDoors = _doorNumbersCtrl.text.trim();
 
-    if (blockName.isEmpty || rawDoors.isEmpty) {
+    if (apartmentId.isEmpty || blockName.isEmpty || rawDoors.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -134,7 +134,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
 
     final repo = ref.read(firestoreRepositoryProvider);
     final added = await repo.addBlockDoorsToApartment(
-      apartmentId: _selectedConfigApartmentId,
+      apartmentId: apartmentId,
       blockName: blockName,
       doorNumbers: doors,
     );
@@ -144,18 +144,18 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     setState(() {});
 
     if (!mounted) return;
-    final apt = repo.getApartmentById(_selectedConfigApartmentId);
+    final apt = repo.getApartmentById(apartmentId);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Added $added door(s) under "$blockName" in ${apt.name}!',
+          'Saved $added door(s) under "$blockName" in ${apt?.name ?? 'Apartment'} to database!',
         ),
         backgroundColor: const Color(0xFF16A34A),
       ),
     );
   }
 
-  Future<void> _handleCreateAccount() async {
+  Future<void> _handleCreateAccount(String apartmentId) async {
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text.trim();
@@ -171,17 +171,17 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     }
 
     final repo = ref.read(firestoreRepositoryProvider);
-    final blocks = repo.getBlocksForApartment(_selectedAccountApartmentId);
+    final blocks = repo.getBlocksForApartment(apartmentId);
     final effectiveBlock =
-        _selectedAccountBlock ?? (blocks.isNotEmpty ? blocks.first : 'A Block');
-    final blockDoors = repo.getDoorsForBlock(
-      _selectedAccountApartmentId,
-      effectiveBlock,
-    );
+        _selectedAccountBlock ?? (blocks.isNotEmpty ? blocks.first : null);
+    final blockDoors = effectiveBlock != null
+        ? repo.getDoorsForBlock(apartmentId, effectiveBlock)
+        : <HouseUnitModel>[];
     final effectiveDoor = _selectedAccountDoor ??
-        (blockDoors.isNotEmpty ? blockDoors.first.doorNumber : 'A1');
+        (blockDoors.isNotEmpty ? blockDoors.first.doorNumber : null);
 
-    if (_selectedRole == 'house_owner' && blockDoors.isEmpty) {
+    if (_selectedRole == 'house_owner' &&
+        (effectiveBlock == null || effectiveDoor == null)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -201,7 +201,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         password: password,
         role: _selectedRole,
         preferredLanguage: _selectedLanguage,
-        apartmentId: _selectedAccountApartmentId,
+        apartmentId: apartmentId,
         blockName: _selectedRole == 'house_owner' ? effectiveBlock : null,
         doorNumber: _selectedRole == 'house_owner' ? effectiveDoor : null,
       );
@@ -215,8 +215,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           SnackBar(
             content: Text(
               created.role == 'baiya'
-                  ? 'Created Baiya "${created.name}" for ${created.apartmentName} (${created.email})'
-                  : 'Created Owner "${created.name}" for ${created.apartmentName} · ${created.blockName} · [${created.doorNumber}]',
+                  ? 'Saved Baiya "${created.name}" for ${created.apartmentName} (${created.email}) to database'
+                  : 'Saved Owner "${created.name}" for ${created.apartmentName} · ${created.blockName} · [${created.doorNumber}] to database',
             ),
             backgroundColor: const Color(0xFF16A34A),
           ),
@@ -257,7 +257,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   String _sectionTitle(int index) {
     switch (index) {
       case 0:
-        return 'Admin · 10 Summary KPIs';
+        return 'Admin · Live Summary KPIs';
       case 1:
         return 'Admin · Add Baiya & Owner';
       case 2:
@@ -376,7 +376,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
   }
 
-  /// BOTTOM MENU ITEM 0: 10 Summary KPI Cards
+  /// BOTTOM MENU ITEM 0: 10 Summary KPI Cards (100% Live Database Counts)
   Widget _buildDashboardKpiSection(
     List<ApartmentModel> apartments,
     List<AppUserModel> accounts,
@@ -397,6 +397,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
     );
     final totalPlatformFees = completedOrders.length * 5;
+    final totalOwnerPayable = totalBaiyaEarned + totalPlatformFees;
 
     final kpis = [
       {'title': 'Total Apartments', 'value': '${apartments.length}'},
@@ -407,15 +408,51 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       {'title': 'Completed Jobs', 'value': '${completedOrders.length}'},
       {'title': 'Baiya Earnings', 'value': '₹$totalBaiyaEarned'},
       {'title': 'Platform Revenue', 'value': '₹$totalPlatformFees'},
-      {'title': 'Pending Settlements', 'value': '₹2,350'},
-      {'title': 'Outstanding Bills', 'value': '₹765'},
+      {'title': 'Pending Settlements', 'value': '₹$totalBaiyaEarned'},
+      {'title': 'Owner Bills Total', 'value': '₹$totalOwnerPayable'},
     ];
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (apartments.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  color: Color(0xFF2563EB),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Database is clean. Tap "Apartments" below to add your first Apartment and configure its Block & Door Grid.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1E3A8A),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _selectedBottomIndex = 2),
+                  child: const Text(
+                    'Add Now',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          ),
         const Text(
-          'Operational & Financial Summary (10 KPIs)',
+          'Operational & Financial Summary (Live Database)',
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w800,
@@ -473,22 +510,26 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
   }
 
-  /// BOTTOM MENU ITEM 1 (Requirement 2): Adding Baiya & Owner against the Apartment
+  /// BOTTOM MENU ITEM 1: Adding Baiya & Owner against the Apartment
   Widget _buildAccountsSection(
     BaiyaFirestoreRepository repo,
     List<ApartmentModel> apartments,
     List<AppUserModel> accounts,
   ) {
-    final validAptId = apartments.any((a) => a.id == _selectedAccountApartmentId)
-        ? _selectedAccountApartmentId
-        : apartments.first.id;
+    final validAptId = apartments.isEmpty
+        ? null
+        : (apartments.any((a) => a.id == _selectedAccountApartmentId)
+            ? _selectedAccountApartmentId!
+            : apartments.first.id);
 
-    final blocks = repo.getBlocksForApartment(validAptId);
+    final blocks = validAptId != null
+        ? repo.getBlocksForApartment(validAptId)
+        : <String>[];
     final selectedBlock = (blocks.contains(_selectedAccountBlock))
         ? _selectedAccountBlock
         : (blocks.isNotEmpty ? blocks.first : null);
 
-    final doorsInBlock = selectedBlock != null
+    final doorsInBlock = (validAptId != null && selectedBlock != null)
         ? repo
             .getDoorsForBlock(validAptId, selectedBlock)
             .map((h) => h.doorNumber)
@@ -526,292 +567,355 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Role Toggle (Baiya vs House Owner)
-              Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        setState(() {
-                          _selectedRole = 'baiya';
-                          _selectedLanguage = 'Hindi';
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        decoration: BoxDecoration(
-                          color: _selectedRole == 'baiya'
-                              ? const Color(0xFF2563EB)
-                              : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(12),
+              if (apartments.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFCD34D)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'No Apartments Created Yet',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          color: Color(0xFF92400E),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.badge_outlined,
-                              size: 18,
-                              color: _selectedRole == 'baiya'
-                                  ? Colors.white
-                                  : const Color(0xFF334155),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Baiya Account',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13.5,
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Please create an Apartment and configure its Blocks & Doors in the Apartments tab before creating Baiya or Owner accounts.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFFB45309),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0F172A),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () =>
+                            setState(() => _selectedBottomIndex = 2),
+                        icon: const Icon(Icons.apartment_rounded),
+                        label: const Text('Go to Apartments Tab'),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                // Role Toggle (Baiya vs House Owner)
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          setState(() {
+                            _selectedRole = 'baiya';
+                            _selectedLanguage = 'Hindi';
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          decoration: BoxDecoration(
+                            color: _selectedRole == 'baiya'
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.badge_outlined,
+                                size: 18,
                                 color: _selectedRole == 'baiya'
                                     ? Colors.white
                                     : const Color(0xFF334155),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 6),
+                              Text(
+                                'Baiya Account',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13.5,
+                                  color: _selectedRole == 'baiya'
+                                      ? Colors.white
+                                      : const Color(0xFF334155),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        setState(() {
-                          _selectedRole = 'house_owner';
-                          _selectedLanguage = 'Tamil';
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        decoration: BoxDecoration(
-                          color: _selectedRole == 'house_owner'
-                              ? const Color(0xFF16A34A)
-                              : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.home_outlined,
-                              size: 18,
-                              color: _selectedRole == 'house_owner'
-                                  ? Colors.white
-                                  : const Color(0xFF334155),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Owner Account',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13.5,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          setState(() {
+                            _selectedRole = 'house_owner';
+                            _selectedLanguage = 'Tamil';
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          decoration: BoxDecoration(
+                            color: _selectedRole == 'house_owner'
+                                ? const Color(0xFF16A34A)
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.home_outlined,
+                                size: 18,
                                 color: _selectedRole == 'house_owner'
                                     ? Colors.white
                                     : const Color(0xFF334155),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 6),
+                              Text(
+                                'Owner Account',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13.5,
+                                  color: _selectedRole == 'house_owner'
+                                      ? Colors.white
+                                      : const Color(0xFF334155),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // 1. Select Apartment Dropdown
-              DropdownButtonFormField<String>(
-                value: validAptId,
-                decoration: InputDecoration(
-                  labelText: 'Select Apartment',
-                  prefixIcon: const Icon(Icons.apartment_rounded),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  ],
                 ),
-                items: apartments
-                    .map(
-                      (apt) => DropdownMenuItem(
-                        value: apt.id,
-                        child: Text(apt.name),
+                const SizedBox(height: 14),
+
+                // 1. Select Apartment Dropdown
+                DropdownButtonFormField<String>(
+                  value: validAptId,
+                  decoration: InputDecoration(
+                    labelText: 'Select Apartment',
+                    prefixIcon: const Icon(Icons.apartment_rounded),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  items: apartments
+                      .map(
+                        (apt) => DropdownMenuItem(
+                          value: apt.id,
+                          child: Text(apt.name),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() {
+                        _selectedAccountApartmentId = v;
+                        _selectedAccountBlock = null;
+                        _selectedAccountDoor = null;
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+
+                // 2. If House Owner: Select Block Name & Door Number from that Apartment's layout
+                if (_selectedRole == 'house_owner') ...[
+                  if (blocks.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFECACA)),
+                      ),
+                      child: const Text(
+                        'No Blocks or Doors configured for this Apartment yet. Add Blocks & Doors in the Apartments tab first.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFB91C1C),
+                        ),
                       ),
                     )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() {
-                      _selectedAccountApartmentId = v;
-                      _selectedAccountBlock = null;
-                      _selectedAccountDoor = null;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
+                  else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: selectedBlock,
+                            decoration: InputDecoration(
+                              labelText: 'Block / Floor',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            items: blocks
+                                .map(
+                                  (blk) => DropdownMenuItem(
+                                    value: blk,
+                                    child: Text(blk),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              setState(() {
+                                _selectedAccountBlock = v;
+                                _selectedAccountDoor = null;
+                              });
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: selectedDoor,
+                            decoration: InputDecoration(
+                              labelText: 'Door Number',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            items: doorsInBlock
+                                .map(
+                                  (door) => DropdownMenuItem(
+                                    value: door,
+                                    child: Text('Door [$door]'),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              setState(() => _selectedAccountDoor = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ],
 
-              // 2. If House Owner: Select Block Name & Door Number from that Apartment's layout
-              if (_selectedRole == 'house_owner') ...[
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: _selectedRole == 'baiya'
+                        ? 'Baiya Full Name'
+                        : 'House Owner Full Name',
+                    prefixIcon: const Icon(Icons.person_outline),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    labelText: 'Login Email Address',
+                    prefixIcon: const Icon(Icons.email_outlined),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
                 Row(
                   children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: selectedBlock,
+                      child: TextField(
+                        controller: _passwordCtrl,
                         decoration: InputDecoration(
-                          labelText: 'Block / Floor',
+                          labelText: 'Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        items: blocks
-                            .map(
-                              (blk) => DropdownMenuItem(
-                                value: blk,
-                                child: Text(blk),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          setState(() {
-                            _selectedAccountBlock = v;
-                            _selectedAccountDoor = null;
-                          });
-                        },
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        value: selectedDoor,
+                        value: _selectedLanguage,
                         decoration: InputDecoration(
-                          labelText: 'Door Number',
+                          labelText: 'Language',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        items: doorsInBlock
+                        items: _languages
                             .map(
-                              (door) => DropdownMenuItem(
-                                value: door,
-                                child: Text('Door [$door]'),
+                              (lang) => DropdownMenuItem(
+                                value: lang,
+                                child: Text(lang),
                               ),
                             )
                             .toList(),
                         onChanged: (v) {
-                          setState(() => _selectedAccountDoor = v);
+                          if (v != null) {
+                            setState(() => _selectedLanguage = v);
+                          }
                         },
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
+
+                SizedBox(
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _selectedRole == 'baiya'
+                          ? const Color(0xFF2563EB)
+                          : const Color(0xFF16A34A),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: (_creatingAccount || validAptId == null)
+                        ? null
+                        : () => _handleCreateAccount(validAptId),
+                    icon: const Icon(Icons.person_add_alt_1_rounded),
+                    label: Text(
+                      _creatingAccount
+                          ? 'Saving Account to Database...'
+                          : (_selectedRole == 'baiya'
+                              ? 'Create Baiya for Selected Apartment'
+                              : 'Create Owner for Selected Apartment & Door'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
               ],
-
-              TextField(
-                controller: _nameCtrl,
-                decoration: InputDecoration(
-                  labelText: _selectedRole == 'baiya'
-                      ? 'Baiya Full Name (e.g. मोहन / Mohan)'
-                      : 'House Owner Name (e.g. Venkatesh Iyer)',
-                  prefixIcon: const Icon(Icons.person_outline),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              TextField(
-                controller: _emailCtrl,
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
-                  labelText: _selectedRole == 'baiya'
-                      ? 'Login Email (e.g. mohan@doshimanor.com)'
-                      : 'Login Email (e.g. a1@doshimanor.com)',
-                  prefixIcon: const Icon(Icons.email_outlined),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _passwordCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'Password',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: _selectedLanguage,
-                      decoration: InputDecoration(
-                        labelText: 'Language',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      items: _languages
-                          .map(
-                            (lang) => DropdownMenuItem(
-                              value: lang,
-                              child: Text(lang),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() => _selectedLanguage = v);
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              SizedBox(
-                height: 50,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _selectedRole == 'baiya'
-                        ? const Color(0xFF2563EB)
-                        : const Color(0xFF16A34A),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: _creatingAccount ? null : _handleCreateAccount,
-                  icon: const Icon(Icons.person_add_alt_1_rounded),
-                  label: Text(
-                    _creatingAccount
-                        ? 'Creating Account...'
-                        : (_selectedRole == 'baiya'
-                            ? 'Create Baiya for Selected Apartment'
-                            : 'Create Owner for Selected Apartment & Door'),
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
         ),
         const SizedBox(height: 18),
 
-        // Registered Accounts List showing Apartment, Block & Door
+        // Registered Accounts List showing Apartment, Block & Door from Firestore
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -823,7 +927,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Registered App Accounts (${accounts.length})',
+                'Database Accounts (${accounts.length})',
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -877,10 +981,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                             const SizedBox(height: 2),
                             Text(
                               acc.role == 'admin'
-                                  ? 'All Apartments (Platform Admin)'
+                                  ? 'Platform Admin'
                                   : acc.role == 'baiya'
                                       ? 'Apartment: ${acc.apartmentName}'
-                                      : 'Apartment: ${acc.apartmentName} · ${acc.blockName ?? 'Block'} · Door [${acc.doorNumber}]',
+                                      : 'Apartment: ${acc.apartmentName} · ${acc.blockName ?? ''} · Door [${acc.doorNumber ?? ''}]',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: rColor,
@@ -919,23 +1023,28 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
   }
 
-  /// BOTTOM MENU ITEM 2 (Requirements 1, 3, 4):
+  /// BOTTOM MENU ITEM 2:
   /// Add Apartments + Configure Door Grid / Layout (Apartment Name, Block Name, Door Number)
   Widget _buildApartmentsAndLayoutSection(
     BaiyaFirestoreRepository repo,
     List<ApartmentModel> apartments,
   ) {
-    final validConfigAptId =
-        apartments.any((a) => a.id == _selectedConfigApartmentId)
-            ? _selectedConfigApartmentId
-            : apartments.first.id;
-    final selectedApt = repo.getApartmentById(validConfigAptId);
+    final validConfigAptId = apartments.isEmpty
+        ? null
+        : (apartments.any((a) => a.id == _selectedConfigApartmentId)
+            ? _selectedConfigApartmentId!
+            : apartments.first.id);
+    final selectedApt = validConfigAptId != null
+        ? repo.getApartmentById(validConfigAptId)
+        : null;
 
     return StreamBuilder<List<HouseUnitModel>>(
       stream: repo.watchAllHouses(),
       initialData: repo.currentHouses,
       builder: (context, snap) {
-        final aptHouses = repo.getHousesForApartment(validConfigAptId);
+        final aptHouses = validConfigAptId != null
+            ? repo.getHousesForApartment(validConfigAptId)
+            : <HouseUnitModel>[];
         final blocksMap = <String, List<HouseUnitModel>>{};
         for (final h in aptHouses) {
           blocksMap.putIfAbsent(h.floorName, () => []).add(h);
@@ -944,7 +1053,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // 1. ADD NEW APARTMENT CARD (Requirement 1)
+            // 1. ADD NEW APARTMENT CARD
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -956,7 +1065,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    '1. Add New Apartment',
+                    '1. Add New Apartment to Database',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -965,14 +1074,15 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Create a new apartment complex (e.g. Doshi Manor, Prestige Courtyards):',
+                    'Create an apartment complex so you can configure its Blocks & Door Numbers:',
                     style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _newApartmentNameCtrl,
                     decoration: InputDecoration(
-                      labelText: 'Apartment Name (e.g. Doshi Manor)',
+                      labelText: 'Apartment Name',
+                      hintText: 'Enter Apartment Name',
                       prefixIcon: const Icon(Icons.apartment_rounded),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -1004,7 +1114,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                       onPressed: _handleAddApartment,
                       icon: const Icon(Icons.add_business_rounded),
                       label: const Text(
-                        'Add Apartment',
+                        'Save Apartment to Database',
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -1014,282 +1124,305 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             ),
             const SizedBox(height: 16),
 
-            // 2. CONFIGURE DOOR GRID / LAYOUT BY ADMIN (Requirements 3 & 4)
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    '2. Configure Door Grid Layout (Apartment · Block · Doors)',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF0F172A),
-                    ),
+            if (apartments.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: const Text(
+                  'No apartments stored in database yet. Add an apartment above to configure its Block Name and Door Numbers.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: Color(0xFF64748B),
+                    fontWeight: FontWeight.w600,
                   ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Example: Doshi Manor -> A Block (A1, A2, A3), B Block (B1, B2), D Block (D1, D2, D3, D4):',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                  ),
-                  const SizedBox(height: 14),
-
-                  DropdownButtonFormField<String>(
-                    value: validConfigAptId,
-                    decoration: InputDecoration(
-                      labelText: 'Select Apartment to Configure Layout',
-                      prefixIcon: const Icon(Icons.domain_rounded),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+                ),
+              )
+            else ...[
+              // 2. CONFIGURE DOOR GRID / LAYOUT BY ADMIN
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      '2. Configure Door Grid Layout (Apartment · Block · Doors)',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
                       ),
                     ),
-                    items: apartments
-                        .map(
-                          (apt) => DropdownMenuItem(
-                            value: apt.id,
-                            child: Text(apt.name),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() => _selectedConfigApartmentId = v);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-
-                  TextField(
-                    controller: _blockNameCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Block / Wing / Floor Name',
-                      hintText: 'e.g. A Block, B Block, C Block, or Ground Floor',
-                      prefixIcon: const Icon(Icons.layers_outlined),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Select Apartment, enter Block Name, and enter comma-separated Door Numbers:',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                     ),
-                  ),
-                  const SizedBox(height: 12),
+                    const SizedBox(height: 14),
 
-                  TextField(
-                    controller: _doorNumbersCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Door Numbers (comma-separated)',
-                      hintText: 'e.g. A1, A2, A3  or  D1, D2, D3, D4',
-                      prefixIcon: const Icon(Icons.sensor_door_outlined),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  SizedBox(
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
+                    DropdownButtonFormField<String>(
+                      value: validConfigAptId,
+                      decoration: InputDecoration(
+                        labelText: 'Select Apartment to Configure Layout',
+                        prefixIcon: const Icon(Icons.domain_rounded),
+                        border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      onPressed: _handleAddBlockAndDoors,
-                      icon: const Icon(Icons.grid_view_rounded),
-                      label: Text(
-                        'Add Block & Doors to ${selectedApt.name}',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      items: apartments
+                          .map(
+                            (apt) => DropdownMenuItem(
+                              value: apt.id,
+                              child: Text(apt.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _selectedConfigApartmentId = v);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+
+                    TextField(
+                      controller: _blockNameCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Block / Wing / Floor Name',
+                        hintText: 'e.g. A Block, B Block, Ground Floor',
+                        prefixIcon: const Icon(Icons.layers_outlined),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
-            // 3. LIVE VISUAL DOOR GRID PREVIEW FOR SELECTED APARTMENT
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${selectedApt.name} · Configured Door Grid (${aptHouses.length} Doors)',
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF0F172A),
-                          ),
+                    TextField(
+                      controller: _doorNumbersCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Door Numbers (comma-separated)',
+                        hintText: 'e.g. A1, A2, A3',
+                        prefixIcon: const Icon(Icons.sensor_door_outlined),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    SizedBox(
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: validConfigAptId == null
+                            ? null
+                            : () => _handleAddBlockAndDoors(validConfigAptId),
+                        icon: const Icon(Icons.grid_view_rounded),
+                        label: Text(
+                          'Save Block & Doors to ${selectedApt?.name ?? 'Apartment'}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // 3. LIVE VISUAL DOOR GRID PREVIEW FOR SELECTED APARTMENT
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${selectedApt?.name ?? ''} · Door Grid (${aptHouses.length} Doors · ${blocksMap.length} Blocks)',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        if (validConfigAptId != null)
+                          IconButton(
+                            tooltip: 'Delete Apartment',
+                            icon: const Icon(
+                              Icons.delete_forever_rounded,
+                              color: Color(0xFFDC2626),
+                            ),
+                            onPressed: () async {
+                              await repo.deleteApartment(validConfigAptId);
+                              setState(() {
+                                _selectedConfigApartmentId = null;
+                              });
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Tap × on any door box to delete it from the database:',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                    ),
+                    const SizedBox(height: 14),
+
+                    if (blocksMap.isEmpty)
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(8),
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          '${blocksMap.length} Blocks',
+                          'No blocks or doors added for ${selectedApt?.name ?? 'this apartment'} yet.',
                           style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF334155),
+                            fontSize: 13,
+                            color: Color(0xFF64748B),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Tap the × icon on any door box to remove it from the layout:',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                  ),
-                  const SizedBox(height: 14),
-
-                  if (blocksMap.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'No blocks or doors configured for ${selectedApt.name} yet. Use the form above to add blocks (e.g. A Block -> A1, A2, A3).',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    )
-                  else
-                    ...blocksMap.entries.map((entry) {
-                      final blockName = entry.key;
-                      final doors = entry.value;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  '$blockName (${doors.map((d) => d.doorNumber).join(', ')}):',
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF1E293B),
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: () {
-                                    repo.deleteBlockFromApartment(
-                                      validConfigAptId,
-                                      blockName,
-                                    );
-                                  },
-                                  child: const Text(
-                                    'Remove Block',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: Color(0xFFDC2626),
-                                      fontWeight: FontWeight.bold,
+                      )
+                    else
+                      ...blocksMap.entries.map((entry) {
+                        final blockName = entry.key;
+                        final doors = entry.value;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '$blockName (${doors.map((d) => d.doorNumber).join(', ')}):',
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF1E293B),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 10,
-                              children: doors.map((house) {
-                                final color =
-                                    _resolveHouseColor(house.currentStatus);
-                                return Container(
-                                  width: 78,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: color.withOpacity(0.12),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: color, width: 1.8),
-                                  ),
-                                  child: Stack(
-                                    children: [
-                                      Center(
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              '[${house.doorNumber}]',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 14.5,
-                                                color: color,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              house.ownerName ?? 'Vacant',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 9.5,
-                                                color: Color(0xFF475569),
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ],
+                                  if (validConfigAptId != null)
+                                    TextButton(
+                                      onPressed: () {
+                                        repo.deleteBlockFromApartment(
+                                          validConfigAptId,
+                                          blockName,
+                                        );
+                                      },
+                                      child: const Text(
+                                        'Remove Block',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: Color(0xFFDC2626),
+                                          fontWeight: FontWeight.bold,
                                         ),
                                       ),
-                                      Positioned(
-                                        right: -4,
-                                        top: -6,
-                                        child: InkWell(
-                                          onTap: () =>
-                                              repo.deleteDoorUnit(house.id),
-                                          child: const Icon(
-                                            Icons.close_rounded,
-                                            size: 15,
-                                            color: Color(0xFF64748B),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                children: doors.map((house) {
+                                  final color =
+                                      _resolveHouseColor(house.currentStatus);
+                                  return Container(
+                                    width: 78,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: color.withOpacity(0.12),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border:
+                                          Border.all(color: color, width: 1.8),
+                                    ),
+                                    child: Stack(
+                                      children: [
+                                        Center(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                '[${house.doorNumber}]',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w900,
+                                                  fontSize: 14.5,
+                                                  color: color,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                house.ownerName ?? 'Unassigned',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 9.5,
+                                                  color: Color(0xFF475569),
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                ],
+                                        Positioned(
+                                          right: -4,
+                                          top: -6,
+                                          child: InkWell(
+                                            onTap: () =>
+                                                repo.deleteDoorUnit(house.id),
+                                            child: const Icon(
+                                              Icons.close_rounded,
+                                              size: 15,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         );
       },
@@ -1298,6 +1431,18 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
 
   /// BOTTOM MENU ITEM 3: Work Orders Monitor across all Apartments & Doors
   Widget _buildWorkOrdersMonitorSection(List<WorkOrderModel> orders) {
+    if (orders.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No service requests in the database yet.',
+            style: TextStyle(fontSize: 15, color: Color(0xFF64748B)),
+          ),
+        ),
+      );
+    }
+
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: orders.length,
@@ -1305,7 +1450,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         final order = orders[idx];
         Color badgeColor = BaiyaAppTheme.statusOrange;
         if (order.status == 'completed') badgeColor = BaiyaAppTheme.statusGreen;
-        if (order.status == 'in_progress') badgeColor = BaiyaAppTheme.statusBlue;
+        if (order.status == 'in_progress') {
+          badgeColor = BaiyaAppTheme.statusBlue;
+        }
         if (order.status == 'cancelled') badgeColor = BaiyaAppTheme.statusGrey;
 
         return Container(

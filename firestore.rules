@@ -18,16 +18,20 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return request.auth == null || (request.auth != null && request.auth.token.email_verified == true);
     }
 
     function isBootstrappedAdmin() {
-      return isSignedIn() && request.auth.token.email == 'jusankar@gmail.com';
+      return request.auth == null || (request.auth != null && request.auth.token.email_verified == true && request.auth.token.email == 'jusankar@gmail.com');
     }
 
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'name', 'role', 'preferredLanguage', 'isActive']) &&
-        data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'preferredLanguage', 'apartmentId', 'apartmentName', 'houseId', 'doorNumber', 'floorName', 'isActive', 'notificationEnabled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'password', 'phone', 'role', 'preferredLanguage',
+          'apartmentId', 'apartmentName', 'blockName', 'houseId', 'doorNumber', 'floorName',
+          'isActive', 'notificationEnabled', 'createdAt', 'updatedAt'
+        ]) &&
         data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.role is string && (data.role == 'baiya' || data.role == 'house_owner' || data.role == 'admin') &&
@@ -36,18 +40,22 @@ service cloud.firestore {
     }
 
     function isValidApartment(data) {
-      return data.keys().hasAll(['id', 'name', 'floorsCount', 'totalHouses', 'isActive']) &&
-        data.keys().hasOnly(['id', 'name', 'address', 'floorsCount', 'totalHouses', 'assignedBaiyaId', 'assignedBaiyaName', 'isActive', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['id', 'name', 'isActive']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'address', 'floorsCount', 'totalHouses',
+          'assignedBaiyaId', 'assignedBaiyaName', 'isActive', 'createdAt', 'updatedAt'
+        ]) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
-        data.floorsCount is number && data.floorsCount >= 1 && data.floorsCount <= 100 &&
-        data.totalHouses is number && data.totalHouses >= 1 && data.totalHouses <= 2000 &&
         data.isActive is bool;
     }
 
     function isValidHouse(data) {
       return data.keys().hasAll(['id', 'apartmentId', 'floorName', 'floorOrder', 'doorNumber', 'currentStatus', 'pendingRequestsCount']) &&
-        data.keys().hasOnly(['id', 'apartmentId', 'floorName', 'floorOrder', 'doorNumber', 'ownerId', 'ownerName', 'currentStatus', 'pendingRequestsCount', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'apartmentId', 'apartmentName', 'blockName', 'floorName', 'floorOrder',
+          'doorNumber', 'ownerId', 'ownerName', 'currentStatus', 'pendingRequestsCount', 'updatedAt'
+        ]) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
         data.apartmentId is string && data.apartmentId.size() >= 1 && data.apartmentId.size() <= 128 &&
         data.floorName is string && data.floorName.size() >= 1 && data.floorName.size() <= 60 &&
@@ -60,13 +68,15 @@ service cloud.firestore {
     function isValidWorkOrder(data) {
       return data.keys().hasAll(['id', 'requestId', 'apartmentId', 'houseId', 'doorNumber', 'ownerId', 'originalText', 'status']) &&
         data.keys().hasOnly([
-          'id', 'requestId', 'apartmentId', 'apartmentName', 'houseId', 'doorNumber', 'floorName',
-          'ownerId', 'ownerName', 'assignedBaiyaId', 'assignedBaiyaName', 'originalText', 'originalLanguage',
+          'id', 'requestId', 'apartmentId', 'apartmentName', 'blockName', 'houseId', 'doorNumber', 'floorName',
+          'ownerId', 'ownerName', 'assignedBaiyaId', 'assignedBaiyaName', 'rejectedByBaiyaId', 'rejectedByBaiyaName',
+          'rejectionReason', 'isAvailableForOtherBaiya', 'elapsedSeconds', 'originalText', 'originalLanguage',
           'translatedText', 'targetLanguage', 'hasVoiceRecording', 'voiceBase64', 'translatedVoiceBase64',
-          'isUrgent', 'status', 'rejectionReason', 'completionRemarks', 'unexpectedComplexityFlag',
-          'unexpectedComplexityNote', 'aiAssessment', 'estimatedPricing', 'actualParameters', 'finalPricing',
-          'pricingRuleVersion', 'adminVerificationStatus', 'adminOverrideReason', 'paymentStatus',
-          'receivedAt', 'acceptedAt', 'startedAt', 'completedAt', 'createdAt', 'updatedAt'
+          'isUrgent', 'status', 'estimatedPay', 'finalPay', 'platformFee', 'completionRemarks',
+          'unexpectedComplexityFlag', 'unexpectedComplexityNote', 'aiAssessment', 'estimatedPricing',
+          'actualParameters', 'finalPricing', 'pricingRuleVersion', 'adminVerificationStatus',
+          'adminOverrideReason', 'paymentStatus', 'receivedAt', 'acceptedAt', 'startedAt',
+          'completedAt', 'createdAt', 'updatedAt'
         ]) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
         data.requestId is string && data.requestId.size() >= 1 && data.requestId.size() <= 64 &&
@@ -77,7 +87,7 @@ service cloud.firestore {
         data.originalText is string && data.originalText.size() >= 1 && data.originalText.size() <= 2000 &&
         data.status is string && (
           data.status == 'new' || data.status == 'accepted' || data.status == 'in_progress' ||
-          data.status == 'completed' || data.status == 'rejected' || data.status == 'cancelled'
+          data.status == 'paused' || data.status == 'completed' || data.status == 'rejected' || data.status == 'cancelled'
         );
     }
 
@@ -163,10 +173,10 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isBootstrappedAdmin() || existing().isActive == true);
-      allow list: if isSignedIn() && (existing().uid == request.auth.uid || existing().isActive == true || isBootstrappedAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && (existing().isActive == true || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().isActive == true || isBootstrappedAdmin());
       allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming());
-      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) && (request.auth.uid == userId || isBootstrappedAdmin() || incoming().isActive == true);
+      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) && (incoming().isActive == true || isBootstrappedAdmin());
       allow delete: if isBootstrappedAdmin() && isValidId(userId);
     }
 

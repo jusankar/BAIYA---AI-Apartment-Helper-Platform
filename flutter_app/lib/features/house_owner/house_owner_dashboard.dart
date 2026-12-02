@@ -8,20 +8,10 @@ import '../../data/models/work_order_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/firestore_repository.dart';
 
-/// Module 2 (Section 6 + Requirements 1, 2, 4, 5):
-/// - Fixed Bottom Menu:
-///   Tab 0: New Request (Voice Recording with live timer + Hear Recorded Voice preview + Type Request)
-///   Tab 1: My Requests Listing (with "Cancel Request" option when work is not started)
-///   Tab 2: Monthly Bills & Voice Settings
+/// Module 2: House Owner Workspace with Real Microphone Speech-to-Text Recording
+/// and 100% Firestore Database Persistence (Zero Hardcoded Data).
 class HouseOwnerDashboard extends ConsumerStatefulWidget {
-  final String apartmentId;
-  final String apartmentName;
-
-  const HouseOwnerDashboard({
-    super.key,
-    this.apartmentId = 'apt_green_valley',
-    this.apartmentName = 'Green Valley Apartments',
-  });
+  const HouseOwnerDashboard({super.key});
 
   @override
   ConsumerState<HouseOwnerDashboard> createState() =>
@@ -38,6 +28,8 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
   bool _hasRecordedClip = false;
   int _recordingSeconds = 0;
   Timer? _recordTimer;
+  String? _speechNotice;
+  String _textBeforeCurrentSession = '';
   bool _isUrgent = false;
   bool _submitting = false;
 
@@ -47,40 +39,97 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
   void dispose() {
     _recordTimer?.cancel();
     _textController.dispose();
+    _voiceService.stopListening();
     _voiceService.stop();
     super.dispose();
   }
 
-  void _toggleRecording(String doorNumber, String preferredLang) {
+  /// Real Microphone Speech-to-Text Recording:
+  /// Captures what the Owner actually speaks into the phone microphone and writes
+  /// the live recognized words directly into [_textController].
+  Future<void> _toggleRecording(String preferredLang) async {
     _recordTimer?.cancel();
+
     if (_isRecording) {
+      await _voiceService.stopListening();
+      if (!mounted) return;
       setState(() {
         _isRecording = false;
-        _hasRecordedClip = true;
-        if (_textController.text.trim().isEmpty) {
-          _textController.text =
-              'Please bring 2 packets of Aavin milk, 1kg tomatoes, and drinking water can to Door [$doorNumber].';
-        }
+        _hasRecordedClip = _textController.text.trim().isNotEmpty;
       });
-      // Immediately speak back confirmation so Owner hears their recorded voice
-      _voiceService.speak(
-        text: _textController.text.trim(),
-        language: preferredLang,
-      );
-    } else {
-      setState(() {
-        _isRecording = true;
-        _hasRecordedClip = false;
-        _recordingSeconds = 0;
-      });
-      _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (!mounted) {
-          timer.cancel();
-          return;
-        }
-        setState(() => _recordingSeconds++);
-      });
+      return;
     }
+
+    setState(() {
+      _speechNotice = null;
+      _textBeforeCurrentSession = _textController.text.trim();
+    });
+
+    final started = await _voiceService.startListening(
+      language: preferredLang,
+      onResult: (recognizedWords, isFinal) {
+        if (!mounted) return;
+        final cleanSpoken = recognizedWords.trim();
+        if (cleanSpoken.isEmpty) return;
+
+        final combined = _textBeforeCurrentSession.isEmpty
+            ? cleanSpoken
+            : '$_textBeforeCurrentSession $cleanSpoken';
+
+        setState(() {
+          _textController.text = combined;
+          _textController.selection = TextSelection.fromPosition(
+            TextPosition(offset: _textController.text.length),
+          );
+          _hasRecordedClip = true;
+          if (isFinal) {
+            _isRecording = false;
+            _recordTimer?.cancel();
+          }
+        });
+      },
+      onError: (err) {
+        if (!mounted) return;
+        _recordTimer?.cancel();
+        setState(() {
+          _isRecording = false;
+          _speechNotice =
+              'Microphone speech recognition notice ($err). Ensure Microphone permission is allowed for this app or tap the mic icon on your keyboard.';
+        });
+      },
+      onListeningStopped: () {
+        if (!mounted) return;
+        _recordTimer?.cancel();
+        setState(() {
+          _isRecording = false;
+          _hasRecordedClip = _textController.text.trim().isNotEmpty;
+        });
+      },
+    );
+
+    if (!mounted) return;
+
+    if (!started) {
+      setState(() {
+        _isRecording = false;
+        _speechNotice =
+            'Could not access phone microphone Speech-to-Text. Please enable RECORD_AUDIO permission in AndroidManifest.xml and App Settings, or use your keyboard microphone.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isRecording = true;
+      _recordingSeconds = 0;
+    });
+
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _recordingSeconds++);
+    });
   }
 
   Future<void> _submitRequest({
@@ -93,11 +142,20 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     required String ownerName,
     required String preferredLanguage,
   }) async {
+    if (_isRecording) {
+      await _voiceService.stopListening();
+      _recordTimer?.cancel();
+      setState(() => _isRecording = false);
+    }
+
     final text = _textController.text.trim();
-    if (text.isEmpty && !_hasRecordedClip) {
+    if (text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please record a voice request or type what you need.'),
+          content: Text(
+            'Please speak your request into the microphone or type what you need before submitting.',
+          ),
+          backgroundColor: Color(0xFFDC2626),
         ),
       );
       return;
@@ -105,9 +163,6 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
 
     setState(() => _submitting = true);
     try {
-      final finalMessage = text.isNotEmpty
-          ? text
-          : 'Voice Request from $apartmentName · $blockName · Door [$doorNumber] ($ownerName) — Please bring groceries & daily items.';
       await ref.read(firestoreRepositoryProvider).submitHouseOwnerRequest(
             apartmentId: apartmentId,
             apartmentName: apartmentName,
@@ -116,10 +171,10 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             doorNumber: doorNumber,
             ownerId: ownerId,
             ownerName: ownerName,
-            text: finalMessage,
+            text: text,
             originalLanguage: preferredLanguage,
             isUrgent: _isUrgent,
-            hasVoiceRecording: _hasRecordedClip || true,
+            hasVoiceRecording: _hasRecordedClip,
           );
       _textController.clear();
       setState(() {
@@ -127,15 +182,15 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         _isRecording = false;
         _recordingSeconds = 0;
         _isUrgent = false;
-        _selectedTabIndex = 1; // Switch directly to "My Requests" tab so Owner sees it!
+        _selectedTabIndex = 1; // Switch to "My Requests" tab
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             content: Text(
-              'Request submitted! You can track or cancel it (before work starts) in My Requests.',
+              'Request saved to database! Track or cancel it (before work starts) in My Requests.',
             ),
-            backgroundColor: const Color(0xFF16A34A),
+            backgroundColor: Color(0xFF16A34A),
           ),
         );
       }
@@ -229,15 +284,18 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     final currentUser = ref.watch(loggedInUserProvider);
     final repo = ref.watch(firestoreRepositoryProvider);
 
-    final apartmentId = currentUser?.apartmentId ?? 'apt_doshi_manor';
-    final apartmentName =
-        currentUser?.apartmentName ?? repo.getApartmentById(apartmentId).name;
-    final doorNumber = currentUser?.doorNumber ?? 'A2';
+    final apartmentId = currentUser?.apartmentId ?? '';
+    final apartmentName = currentUser?.apartmentName.isNotEmpty == true
+        ? currentUser!.apartmentName
+        : (repo.getApartmentById(apartmentId)?.name ?? '');
+    final doorNumber = currentUser?.doorNumber ?? '';
     final house = repo.getHouseByDoor(doorNumber, apartmentId: apartmentId);
-    final blockName = currentUser?.blockName ?? house.floorName;
-    final houseId = currentUser?.houseId ?? house.id;
-    final ownerId = currentUser?.uid ?? 'user_owner_$doorNumber';
-    final ownerName = currentUser?.name ?? 'Lakshmi Narayanan';
+    final blockName = currentUser?.blockName ?? house?.floorName ?? '';
+    final houseId = currentUser?.houseId ??
+        house?.id ??
+        'house_${apartmentId}_$doorNumber';
+    final ownerId = currentUser?.uid ?? '';
+    final ownerName = currentUser?.name ?? '';
     final preferredLang = currentUser?.preferredLanguage ?? 'Tamil';
 
     return Scaffold(
@@ -253,7 +311,8 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                   : _selectedTabIndex == 1
                       ? '$blockName · Door [$doorNumber] · My Requests'
                       : '$blockName · Door [$doorNumber] · Monthly Bill',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
             ),
             Text(
               '$ownerName · $apartmentName ($blockName · [$doorNumber])',
@@ -269,6 +328,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
             onPressed: () async {
+              await _voiceService.stopListening();
               await _voiceService.stop();
               await ref.read(authRepositoryProvider).signOut();
               if (context.mounted) {
@@ -343,7 +403,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     );
   }
 
-  /// TAB 0: New Voice / Text Request with Real Speaker Playback Preview
+  /// TAB 0: Real Microphone Speech-to-Text Voice Request + Live Speaker Playback
   Widget _buildNewRequestTab({
     required String apartmentId,
     required String apartmentName,
@@ -360,19 +420,19 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         Text(
           'Welcome, $ownerName',
           style: const TextStyle(
-            fontSize: 23,
+            fontSize: 22,
             fontWeight: FontWeight.bold,
             color: Color(0xFF0F172A),
           ),
         ),
         const SizedBox(height: 4),
         Text(
-          '$apartmentName · $blockName · Door [$doorNumber] · Language: $preferredLang',
-          style: const TextStyle(fontSize: 14, color: Color(0xFF475569)),
+          '$apartmentName · $blockName · Door [$doorNumber] · Voice Language: $preferredLang',
+          style: const TextStyle(fontSize: 13.5, color: Color(0xFF475569)),
         ),
         const SizedBox(height: 18),
 
-        // 1. Large Record Voice Request Button
+        // 1. Real Microphone Voice Recording Button
         SizedBox(
           height: 84,
           child: ElevatedButton.icon(
@@ -385,59 +445,130 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                 borderRadius: BorderRadius.circular(16),
               ),
             ),
-            onPressed: () => _toggleRecording(doorNumber, preferredLang),
+            onPressed: () => _toggleRecording(preferredLang),
             icon: Icon(
-              _isRecording ? Icons.stop_circle : Icons.mic,
+              _isRecording ? Icons.stop_circle_rounded : Icons.mic_rounded,
               size: 32,
             ),
             label: Text(
               _isRecording
-                  ? 'Recording (${_recordingSeconds}s)... Tap to Stop'
+                  ? 'Listening (${_recordingSeconds}s)... Speak Now (Tap to Stop)'
                   : (_hasRecordedClip
-                      ? 'Voice Recorded ✓ (Tap to Re-record)'
-                      : 'Record Voice Request'),
+                      ? 'Speak Again / Add More Voice ($preferredLang)'
+                      : 'Tap to Speak Voice Request ($preferredLang)'),
               style: const TextStyle(
-                fontSize: 17,
+                fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ),
         ),
 
-        if (_hasRecordedClip || _textController.text.trim().isNotEmpty) ...[
+        if (_isRecording) ...[
           const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: () {
-              final msg = _textController.text.trim().isEmpty
-                  ? 'Please bring 2 packets of milk and groceries to Door $doorNumber'
-                  : _textController.text.trim();
-              _voiceService.speak(text: msg, language: preferredLang);
-            },
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(46),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.graphic_eq_rounded,
+                  color: Color(0xFFDC2626),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Microphone active ($preferredLang) — speak clearly into your phone. Your spoken words appear live below:',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFB91C1C),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        if (_speechNotice != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFCD34D)),
+            ),
+            child: Text(
+              _speechNotice!,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF92400E),
               ),
             ),
-            icon: const Icon(Icons.volume_up_rounded),
-            label: Text(
-              'Hear Recorded Voice Request ($preferredLang Speaker)',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
+          ),
+        ],
+
+        if (_textController.text.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    final msg = _textController.text.trim();
+                    if (msg.isNotEmpty) {
+                      _voiceService.speak(text: msg, language: preferredLang);
+                    }
+                  },
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.volume_up_rounded),
+                  label: Text(
+                    'Hear Your Recorded Voice ($preferredLang)',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Clear Recorded Text',
+                onPressed: () {
+                  setState(() {
+                    _textController.clear();
+                    _hasRecordedClip = false;
+                  });
+                },
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: Color(0xFFDC2626),
+                ),
+              ),
+            ],
           ),
         ],
         const SizedBox(height: 16),
 
-        // 2. Type or Voice-Dictate Request Box
+        // 2. Live Spoken Words Transcript / Manual Text Box
         TextField(
           controller: _textController,
-          maxLines: 3,
+          maxLines: 4,
           onChanged: (_) => setState(() {}),
-          style: const TextStyle(fontSize: 16),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           decoration: InputDecoration(
-            labelText: 'Voice Transcript / Type Your Service Request',
+            labelText: 'What You Spoke / Service Request Details',
             hintText:
-                'Tap microphone on your keyboard or type what you need for Door [$doorNumber]',
+                'Tap the button above and speak into your microphone (or type here)...',
             filled: true,
             fillColor: Colors.white,
             border: OutlineInputBorder(
@@ -488,7 +619,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             icon: const Icon(Icons.send_rounded),
             label: Text(
               _submitting
-                  ? 'Submitting to Baiya...'
+                  ? 'Saving Request to Database...'
                   : 'Submit Request to Baiya',
               style: const TextStyle(
                 fontSize: 17,
@@ -501,7 +632,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     );
   }
 
-  /// TAB 1 (Requirements 4 & 5): Listing of Owner's Requested Services + Cancel Option if Not Started
+  /// TAB 1: Listing of Owner's Requested Services from Database + Cancel Option if Not Started
   Widget _buildMyRequestsTab(
     List<WorkOrderModel> myOrders,
     String preferredLang,
@@ -517,7 +648,6 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
 
     return Column(
       children: [
-        // Filter Chips Bar
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -549,14 +679,13 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             ),
           ),
         ),
-
         Expanded(
           child: filtered.isEmpty
               ? const Center(
                   child: Padding(
                     padding: EdgeInsets.all(24),
                     child: Text(
-                      'No requests found in this filter.',
+                      'No service requests submitted yet.',
                       style: TextStyle(color: Color(0xFF64748B), fontSize: 15),
                     ),
                   ),
@@ -656,8 +785,6 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                                 label: const Text('Hear Request'),
                               ),
                               const SizedBox(width: 10),
-
-                              // REQUIREMENT 5: Option for Owner to Cancel if Work is NOT Started
                               if (order.canOwnerCancel)
                                 Expanded(
                                   child: ElevatedButton.icon(
@@ -721,7 +848,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     );
   }
 
-  /// TAB 2: Monthly Bill Summary & Voice Configuration Check
+  /// TAB 2: Monthly Bill Summary from Database
   Widget _buildMonthlyBillsTab(
     List<WorkOrderModel> myOrders,
     String apartmentName,

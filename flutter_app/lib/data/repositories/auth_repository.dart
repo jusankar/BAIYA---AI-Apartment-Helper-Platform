@@ -14,12 +14,11 @@ class AuthRepository {
     String password,
   ) async {
     final repo = _ref.read(firestoreRepositoryProvider);
-    final matchedUser = repo.authenticate(email, password);
+    final matchedUser = await repo.authenticateAsync(email, password);
     if (matchedUser == null) {
       throw Exception('Invalid email or password.');
     }
 
-    // Best-effort Firebase Auth sign-in if email/password provider is enabled
     try {
       await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email.trim(),

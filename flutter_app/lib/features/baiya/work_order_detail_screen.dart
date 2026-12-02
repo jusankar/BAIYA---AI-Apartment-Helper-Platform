@@ -172,8 +172,8 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
     await repo.startWorkOrder(
       orderId: order.id,
       doorNumber: order.doorNumber,
-      baiyaId: currentUser?.uid ?? 'user_baiya_1',
-      baiyaName: currentUser?.name ?? 'Ramesh Kumar (Baiya 1)',
+      baiyaId: currentUser?.uid ?? '',
+      baiyaName: currentUser?.name ?? 'Baiya',
       apartmentId: order.apartmentId,
     );
 
@@ -223,8 +223,8 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
     await repo.continueWorkOrder(
       orderId: order.id,
       doorNumber: order.doorNumber,
-      baiyaId: currentUser?.uid ?? 'user_baiya_1',
-      baiyaName: currentUser?.name ?? 'Ramesh Kumar (Baiya 1)',
+      baiyaId: currentUser?.uid ?? '',
+      baiyaName: currentUser?.name ?? 'Baiya',
       apartmentId: order.apartmentId,
     );
 
@@ -260,8 +260,8 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
       orderId: order.id,
       doorNumber: order.doorNumber,
       elapsedSeconds: _liveElapsedSeconds,
-      baiyaId: currentUser?.uid ?? 'user_baiya_1',
-      baiyaName: currentUser?.name ?? 'Ramesh Kumar (Baiya 1)',
+      baiyaId: currentUser?.uid ?? '',
+      baiyaName: currentUser?.name ?? 'Baiya',
       remarks: 'Completed in ${_formatDuration(_liveElapsedSeconds)}',
       apartmentId: order.apartmentId,
     );
@@ -331,8 +331,8 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
     await repo.rejectWorkOrderForOtherBaiya(
       orderId: order.id,
       doorNumber: order.doorNumber,
-      baiyaId: currentUser?.uid ?? 'user_baiya_1',
-      baiyaName: currentUser?.name ?? 'Ramesh Kumar (Baiya 1)',
+      baiyaId: currentUser?.uid ?? '',
+      baiyaName: currentUser?.name ?? 'Baiya',
       reason: reasonCtrl.text.trim(),
       apartmentId: order.apartmentId,
     );
@@ -360,7 +360,17 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
       stream: repo.watchWorkOrders(),
       initialData: repo.currentWorkOrders,
       builder: (context, orderSnap) {
-        final house = repo.getHouseByDoor(widget.orderId, apartmentId: aptId);
+        final house = repo.getHouseByDoor(widget.orderId, apartmentId: aptId) ??
+            HouseUnitModel(
+              id: 'house_${aptId ?? ''}_${widget.orderId}',
+              apartmentId: aptId ?? '',
+              apartmentName: currentUser?.apartmentName ?? '',
+              floorName: '',
+              floorOrder: 0,
+              doorNumber: widget.orderId,
+              currentStatus: 'grey',
+              pendingRequestsCount: 0,
+            );
         final doorOrders =
             repo.getOrdersForDoor(widget.orderId, apartmentId: aptId);
         // Prefer active order ('new', 'in_progress', 'paused'), otherwise latest

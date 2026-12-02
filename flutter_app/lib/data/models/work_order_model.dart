@@ -3,20 +3,23 @@ class ApartmentModel {
   final String name;
   final String address;
   final bool isActive;
+  final String? createdAt;
 
   const ApartmentModel({
     required this.id,
     required this.name,
     this.address = '',
     this.isActive = true,
+    this.createdAt,
   });
 
   factory ApartmentModel.fromMap(Map<String, dynamic> map) {
     return ApartmentModel(
-      id: map['id'] ?? '',
-      name: map['name'] ?? '',
-      address: map['address'] ?? '',
-      isActive: map['isActive'] ?? true,
+      id: (map['id'] ?? '').toString(),
+      name: (map['name'] ?? '').toString(),
+      address: (map['address'] ?? '').toString(),
+      isActive: map['isActive'] != false,
+      createdAt: map['createdAt']?.toString(),
     );
   }
 
@@ -26,6 +29,7 @@ class ApartmentModel {
       'name': name,
       'address': address,
       'isActive': isActive,
+      'createdAt': createdAt ?? DateTime.now().toUtc().toIso8601String(),
     };
   }
 }
@@ -52,7 +56,7 @@ class AppUserModel {
     required this.role,
     required this.preferredLanguage,
     required this.apartmentId,
-    this.apartmentName = 'Doshi Manor',
+    this.apartmentName = '',
     this.blockName,
     this.houseId,
     this.doorNumber,
@@ -87,18 +91,18 @@ class AppUserModel {
 
   factory AppUserModel.fromMap(Map<String, dynamic> map) {
     return AppUserModel(
-      uid: map['uid'] ?? '',
-      name: map['name'] ?? '',
-      email: map['email'] ?? '',
-      password: map['password'] ?? '123456',
-      role: map['role'] ?? 'house_owner',
-      preferredLanguage: map['preferredLanguage'] ?? 'Hindi',
-      apartmentId: map['apartmentId'] ?? 'apt_doshi_manor',
-      apartmentName: map['apartmentName'] ?? 'Doshi Manor',
-      blockName: map['blockName'] ?? map['floorName'],
-      houseId: map['houseId'],
-      doorNumber: map['doorNumber'],
-      isActive: map['isActive'] ?? true,
+      uid: (map['uid'] ?? '').toString(),
+      name: (map['name'] ?? '').toString(),
+      email: (map['email'] ?? '').toString(),
+      password: (map['password'] ?? '').toString(),
+      role: (map['role'] ?? 'house_owner').toString(),
+      preferredLanguage: (map['preferredLanguage'] ?? 'Hindi').toString(),
+      apartmentId: (map['apartmentId'] ?? '').toString(),
+      apartmentName: (map['apartmentName'] ?? '').toString(),
+      blockName: (map['blockName'] ?? map['floorName'])?.toString(),
+      houseId: map['houseId']?.toString(),
+      doorNumber: map['doorNumber']?.toString(),
+      isActive: map['isActive'] != false,
     );
   }
 
@@ -107,10 +111,12 @@ class AppUserModel {
       'uid': uid,
       'name': name,
       'email': email,
+      'password': password,
       'role': role,
       'preferredLanguage': preferredLanguage,
       'apartmentId': apartmentId,
       'apartmentName': apartmentName,
+      if (blockName != null) 'blockName': blockName,
       if (blockName != null) 'floorName': blockName,
       if (houseId != null) 'houseId': houseId,
       if (doorNumber != null) 'doorNumber': doorNumber,
@@ -123,7 +129,7 @@ class HouseUnitModel {
   final String id;
   final String apartmentId;
   final String apartmentName;
-  /// Represents Block Name or Floor Name (e.g. 'A Block', 'B Block', 'Ground Floor')
+  /// Represents Block Name or Floor Name configured by Admin
   final String floorName;
   final int floorOrder;
   final String doorNumber;
@@ -134,7 +140,7 @@ class HouseUnitModel {
   const HouseUnitModel({
     required this.id,
     required this.apartmentId,
-    this.apartmentName = 'Doshi Manor',
+    this.apartmentName = '',
     required this.floorName,
     required this.floorOrder,
     required this.doorNumber,
@@ -169,15 +175,15 @@ class HouseUnitModel {
 
   factory HouseUnitModel.fromMap(Map<String, dynamic> map) {
     return HouseUnitModel(
-      id: map['id'] ?? '',
-      apartmentId: map['apartmentId'] ?? 'apt_doshi_manor',
-      apartmentName: map['apartmentName'] ?? 'Doshi Manor',
-      floorName: map['floorName'] ?? map['blockName'] ?? 'A Block',
-      floorOrder: (map['floorOrder'] ?? 0) as int,
-      doorNumber: map['doorNumber'] ?? 'A1',
-      ownerName: map['ownerName'],
-      currentStatus: map['currentStatus'] ?? 'grey',
-      pendingRequestsCount: (map['pendingRequestsCount'] ?? 0) as int,
+      id: (map['id'] ?? '').toString(),
+      apartmentId: (map['apartmentId'] ?? '').toString(),
+      apartmentName: (map['apartmentName'] ?? '').toString(),
+      floorName: (map['floorName'] ?? map['blockName'] ?? '').toString(),
+      floorOrder: ((map['floorOrder'] ?? 0) as num).toInt(),
+      doorNumber: (map['doorNumber'] ?? '').toString(),
+      ownerName: map['ownerName']?.toString(),
+      currentStatus: (map['currentStatus'] ?? 'grey').toString(),
+      pendingRequestsCount: ((map['pendingRequestsCount'] ?? 0) as num).toInt(),
     );
   }
 
@@ -185,7 +191,9 @@ class HouseUnitModel {
     return {
       'id': id,
       'apartmentId': apartmentId,
+      'apartmentName': apartmentName,
       'floorName': floorName,
+      'blockName': floorName,
       'floorOrder': floorOrder,
       'doorNumber': doorNumber,
       if (ownerName != null) 'ownerName': ownerName,
@@ -231,8 +239,8 @@ class WorkOrderModel {
     required this.id,
     required this.requestId,
     required this.apartmentId,
-    this.apartmentName = 'Doshi Manor',
-    this.blockName = 'A Block',
+    this.apartmentName = '',
+    this.blockName = '',
     required this.houseId,
     required this.doorNumber,
     required this.ownerId,
@@ -247,7 +255,7 @@ class WorkOrderModel {
     this.estimatedPay = 45,
     this.finalPay,
     this.platformFee = 5,
-    this.createdAt = 'Just now',
+    required this.createdAt,
     this.completedAt,
     this.assignedBaiyaId,
     this.assignedBaiyaName,
@@ -315,35 +323,71 @@ class WorkOrderModel {
 
   factory WorkOrderModel.fromMap(Map<String, dynamic> map) {
     return WorkOrderModel(
-      id: map['id'] ?? '',
-      requestId: map['requestId'] ?? '',
-      apartmentId: map['apartmentId'] ?? 'apt_doshi_manor',
-      apartmentName: map['apartmentName'] ?? 'Doshi Manor',
-      blockName: map['blockName'] ?? map['floorName'] ?? 'A Block',
-      houseId: map['houseId'] ?? '',
-      doorNumber: map['doorNumber'] ?? 'A1',
-      ownerId: map['ownerId'] ?? '',
-      ownerName: map['ownerName'] ?? 'Resident',
-      originalText: map['originalText'] ?? '',
-      originalLanguage: map['originalLanguage'] ?? 'Tamil',
-      translatedText: map['translatedText'] ?? '',
-      targetLanguage: map['targetLanguage'] ?? 'Hindi',
-      status: map['status'] ?? 'new',
-      isUrgent: map['isUrgent'] ?? false,
-      hasVoiceRecording: map['hasVoiceRecording'] ?? true,
-      estimatedPay: (map['estimatedPay'] ?? 45) as int,
-      finalPay: map['finalPay'] as int?,
-      platformFee: (map['platformFee'] ?? 5) as int,
-      createdAt: map['createdAt'] ?? 'Today',
-      completedAt: map['completedAt'] as String?,
-      assignedBaiyaId: map['assignedBaiyaId'] as String?,
-      assignedBaiyaName: map['assignedBaiyaName'] as String?,
-      rejectedByBaiyaId: map['rejectedByBaiyaId'] as String?,
-      rejectedByBaiyaName: map['rejectedByBaiyaName'] as String?,
-      rejectionReason: map['rejectionReason'] as String?,
-      isAvailableForOtherBaiya: map['isAvailableForOtherBaiya'] ?? false,
-      elapsedSeconds: (map['elapsedSeconds'] ?? 0) as int,
-      completionRemarks: map['completionRemarks'] as String?,
+      id: (map['id'] ?? '').toString(),
+      requestId: (map['requestId'] ?? '').toString(),
+      apartmentId: (map['apartmentId'] ?? '').toString(),
+      apartmentName: (map['apartmentName'] ?? '').toString(),
+      blockName: (map['blockName'] ?? map['floorName'] ?? '').toString(),
+      houseId: (map['houseId'] ?? '').toString(),
+      doorNumber: (map['doorNumber'] ?? '').toString(),
+      ownerId: (map['ownerId'] ?? '').toString(),
+      ownerName: (map['ownerName'] ?? '').toString(),
+      originalText: (map['originalText'] ?? '').toString(),
+      originalLanguage: (map['originalLanguage'] ?? 'Tamil').toString(),
+      translatedText: (map['translatedText'] ?? '').toString(),
+      targetLanguage: (map['targetLanguage'] ?? 'Hindi').toString(),
+      status: (map['status'] ?? 'new').toString(),
+      isUrgent: map['isUrgent'] == true,
+      hasVoiceRecording: map['hasVoiceRecording'] != false,
+      estimatedPay: ((map['estimatedPay'] ?? 45) as num).toInt(),
+      finalPay: map['finalPay'] != null ? (map['finalPay'] as num).toInt() : null,
+      platformFee: ((map['platformFee'] ?? 5) as num).toInt(),
+      createdAt: (map['createdAt'] ?? '').toString(),
+      completedAt: map['completedAt']?.toString(),
+      assignedBaiyaId: map['assignedBaiyaId']?.toString(),
+      assignedBaiyaName: map['assignedBaiyaName']?.toString(),
+      rejectedByBaiyaId: map['rejectedByBaiyaId']?.toString(),
+      rejectedByBaiyaName: map['rejectedByBaiyaName']?.toString(),
+      rejectionReason: map['rejectionReason']?.toString(),
+      isAvailableForOtherBaiya: map['isAvailableForOtherBaiya'] == true,
+      elapsedSeconds: ((map['elapsedSeconds'] ?? 0) as num).toInt(),
+      completionRemarks: map['completionRemarks']?.toString(),
     );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'requestId': requestId,
+      'apartmentId': apartmentId,
+      'apartmentName': apartmentName,
+      'blockName': blockName,
+      'floorName': blockName,
+      'houseId': houseId,
+      'doorNumber': doorNumber,
+      'ownerId': ownerId,
+      'ownerName': ownerName,
+      'originalText': originalText,
+      'originalLanguage': originalLanguage,
+      'translatedText': translatedText,
+      'targetLanguage': targetLanguage,
+      'status': status,
+      'isUrgent': isUrgent,
+      'hasVoiceRecording': hasVoiceRecording,
+      'estimatedPay': estimatedPay,
+      if (finalPay != null) 'finalPay': finalPay,
+      'platformFee': platformFee,
+      'createdAt': createdAt,
+      if (completedAt != null) 'completedAt': completedAt,
+      if (assignedBaiyaId != null) 'assignedBaiyaId': assignedBaiyaId,
+      if (assignedBaiyaName != null) 'assignedBaiyaName': assignedBaiyaName,
+      if (rejectedByBaiyaId != null) 'rejectedByBaiyaId': rejectedByBaiyaId,
+      if (rejectedByBaiyaName != null) 'rejectedByBaiyaName': rejectedByBaiyaName,
+      if (rejectionReason != null) 'rejectionReason': rejectionReason,
+      'isAvailableForOtherBaiya': isAvailableForOtherBaiya,
+      'elapsedSeconds': elapsedSeconds,
+      if (completionRemarks != null) 'completionRemarks': completionRemarks,
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+    };
   }
 }

@@ -13,8 +13,7 @@ import '../../data/repositories/firestore_repository.dart';
 /// Tab 2: Work Done (Paginated completed jobs listing)
 /// Tab 3: Profile & Voice Audio Setup
 class BaiyaGridDashboard extends ConsumerStatefulWidget {
-  final String apartmentId;
-  const BaiyaGridDashboard({super.key, this.apartmentId = 'apt_green_valley'});
+  const BaiyaGridDashboard({super.key});
 
   @override
   ConsumerState<BaiyaGridDashboard> createState() => _BaiyaGridDashboardState();
@@ -98,9 +97,10 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     final repo = ref.watch(firestoreRepositoryProvider);
     final currentUser = ref.watch(loggedInUserProvider);
     final baiyaLang = currentUser?.preferredLanguage ?? 'Hindi';
-    final aptId = currentUser?.apartmentId ?? 'apt_doshi_manor';
-    final aptName =
-        currentUser?.apartmentName ?? repo.getApartmentById(aptId).name;
+    final aptId = currentUser?.apartmentId ?? '';
+    final aptName = currentUser?.apartmentName.isNotEmpty == true
+        ? currentUser!.apartmentName
+        : (repo.getApartmentById(aptId)?.name ?? 'Apartment');
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -251,6 +251,24 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                 ],
               ),
             ),
+            if (floors.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Text(
+                  'No Blocks or Doors have been configured in the database for $aptName yet.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: Color(0xFF64748B),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ...floors.entries.map((entry) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 20),
@@ -889,7 +907,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                   onPressed: () {
                     _voiceService.speak(
                       text:
-                          'नमस्ते भैया, आपका वॉयस स्पीकर सही काम कर रहा है। दरवाजा G2 से दूध और सब्जी का अनुरोध आया है।',
+                          'नमस्ते भैया, आपका वॉयस स्पीकर सही काम कर रहा है।',
                       language: baiyaLang,
                     );
                   },

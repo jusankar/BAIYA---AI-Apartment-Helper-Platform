@@ -84,6 +84,9 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
   }
 
   Future<void> _submitRequest({
+    required String apartmentId,
+    required String apartmentName,
+    required String blockName,
     required String doorNumber,
     required String houseId,
     required String ownerId,
@@ -104,9 +107,11 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     try {
       final finalMessage = text.isNotEmpty
           ? text
-          : 'Voice Request from Door [$doorNumber] ($ownerName) — Please bring groceries & daily items.';
+          : 'Voice Request from $apartmentName · $blockName · Door [$doorNumber] ($ownerName) — Please bring groceries & daily items.';
       await ref.read(firestoreRepositoryProvider).submitHouseOwnerRequest(
-            apartmentId: widget.apartmentId,
+            apartmentId: apartmentId,
+            apartmentName: apartmentName,
+            blockName: blockName,
             houseId: houseId,
             doorNumber: doorNumber,
             ownerId: ownerId,
@@ -183,6 +188,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         .cancelRequestByOwner(
           orderId: order.id,
           doorNumber: order.doorNumber,
+          apartmentId: order.apartmentId,
         );
 
     if (!mounted) return;
@@ -223,8 +229,13 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     final currentUser = ref.watch(loggedInUserProvider);
     final repo = ref.watch(firestoreRepositoryProvider);
 
-    final doorNumber = currentUser?.doorNumber ?? 'G2';
-    final houseId = currentUser?.houseId ?? 'house_gv_$doorNumber';
+    final apartmentId = currentUser?.apartmentId ?? 'apt_doshi_manor';
+    final apartmentName =
+        currentUser?.apartmentName ?? repo.getApartmentById(apartmentId).name;
+    final doorNumber = currentUser?.doorNumber ?? 'A2';
+    final house = repo.getHouseByDoor(doorNumber, apartmentId: apartmentId);
+    final blockName = currentUser?.blockName ?? house.floorName;
+    final houseId = currentUser?.houseId ?? house.id;
     final ownerId = currentUser?.uid ?? 'user_owner_$doorNumber';
     final ownerName = currentUser?.name ?? 'Lakshmi Narayanan';
     final preferredLang = currentUser?.preferredLanguage ?? 'Tamil';
@@ -238,14 +249,14 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
           children: [
             Text(
               _selectedTabIndex == 0
-                  ? 'Door [$doorNumber] · New Service Request'
+                  ? '$blockName · Door [$doorNumber] · New Request'
                   : _selectedTabIndex == 1
-                      ? 'Door [$doorNumber] · My Requested Services'
-                      : 'Door [$doorNumber] · Monthly Bill & Audio',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ? '$blockName · Door [$doorNumber] · My Requests'
+                      : '$blockName · Door [$doorNumber] · Monthly Bill',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
             ),
             Text(
-              '$ownerName · ${widget.apartmentName}',
+              '$ownerName · $apartmentName ($blockName · [$doorNumber])',
               style: const TextStyle(
                 fontSize: 11.5,
                 color: Color(0xFF64748B),
@@ -271,10 +282,14 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         stream: repo.watchWorkOrders(),
         initialData: repo.currentWorkOrders,
         builder: (context, snapshot) {
-          final myOrders = repo.getOrdersForDoor(doorNumber);
+          final myOrders =
+              repo.getOrdersForDoor(doorNumber, apartmentId: apartmentId);
 
           if (_selectedTabIndex == 0) {
             return _buildNewRequestTab(
+              apartmentId: apartmentId,
+              apartmentName: apartmentName,
+              blockName: blockName,
               doorNumber: doorNumber,
               houseId: houseId,
               ownerId: ownerId,
@@ -284,7 +299,14 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
           } else if (_selectedTabIndex == 1) {
             return _buildMyRequestsTab(myOrders, preferredLang);
           } else {
-            return _buildMonthlyBillsTab(myOrders, doorNumber, ownerName, preferredLang);
+            return _buildMonthlyBillsTab(
+              myOrders,
+              apartmentName,
+              blockName,
+              doorNumber,
+              ownerName,
+              preferredLang,
+            );
           }
         },
       ),
@@ -323,6 +345,9 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
 
   /// TAB 0: New Voice / Text Request with Real Speaker Playback Preview
   Widget _buildNewRequestTab({
+    required String apartmentId,
+    required String apartmentName,
+    required String blockName,
     required String doorNumber,
     required String houseId,
     required String ownerId,
@@ -342,7 +367,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Door [$doorNumber] · Language: $preferredLang · Record your voice or type your request below.',
+          '$apartmentName · $blockName · Door [$doorNumber] · Language: $preferredLang',
           style: const TextStyle(fontSize: 14, color: Color(0xFF475569)),
         ),
         const SizedBox(height: 18),
@@ -451,6 +476,9 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             onPressed: _submitting
                 ? null
                 : () => _submitRequest(
+                      apartmentId: apartmentId,
+                      apartmentName: apartmentName,
+                      blockName: blockName,
                       doorNumber: doorNumber,
                       houseId: houseId,
                       ownerId: ownerId,
@@ -696,6 +724,8 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
   /// TAB 2: Monthly Bill Summary & Voice Configuration Check
   Widget _buildMonthlyBillsTab(
     List<WorkOrderModel> myOrders,
+    String apartmentName,
+    String blockName,
     String doorNumber,
     String ownerName,
     String preferredLang,
@@ -722,7 +752,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Monthly Service Statement · Door [$doorNumber]',
+                '$apartmentName · $blockName · Door [$doorNumber]',
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,

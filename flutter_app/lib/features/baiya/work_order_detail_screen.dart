@@ -174,6 +174,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
       doorNumber: order.doorNumber,
       baiyaId: currentUser?.uid ?? 'user_baiya_1',
       baiyaName: currentUser?.name ?? 'Ramesh Kumar (Baiya 1)',
+      apartmentId: order.apartmentId,
     );
 
     _workDurationTimer?.cancel();
@@ -203,6 +204,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
       orderId: order.id,
       doorNumber: order.doorNumber,
       elapsedSeconds: _liveElapsedSeconds,
+      apartmentId: order.apartmentId,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -223,6 +225,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
       doorNumber: order.doorNumber,
       baiyaId: currentUser?.uid ?? 'user_baiya_1',
       baiyaName: currentUser?.name ?? 'Ramesh Kumar (Baiya 1)',
+      apartmentId: order.apartmentId,
     );
 
     _workDurationTimer?.cancel();
@@ -260,6 +263,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
       baiyaId: currentUser?.uid ?? 'user_baiya_1',
       baiyaName: currentUser?.name ?? 'Ramesh Kumar (Baiya 1)',
       remarks: 'Completed in ${_formatDuration(_liveElapsedSeconds)}',
+      apartmentId: order.apartmentId,
     );
 
     if (!mounted) return;
@@ -330,6 +334,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
       baiyaId: currentUser?.uid ?? 'user_baiya_1',
       baiyaName: currentUser?.name ?? 'Ramesh Kumar (Baiya 1)',
       reason: reasonCtrl.text.trim(),
+      apartmentId: order.apartmentId,
     );
 
     if (!mounted) return;
@@ -349,12 +354,15 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
     final currentUser = ref.watch(loggedInUserProvider);
     final baiyaLang = currentUser?.preferredLanguage ?? 'Hindi';
 
+    final aptId = currentUser?.apartmentId;
+
     return StreamBuilder<List<WorkOrderModel>>(
       stream: repo.watchWorkOrders(),
       initialData: repo.currentWorkOrders,
       builder: (context, orderSnap) {
-        final house = repo.getHouseByDoor(widget.orderId);
-        final doorOrders = repo.getOrdersForDoor(widget.orderId);
+        final house = repo.getHouseByDoor(widget.orderId, apartmentId: aptId);
+        final doorOrders =
+            repo.getOrdersForDoor(widget.orderId, apartmentId: aptId);
         // Prefer active order ('new', 'in_progress', 'paused'), otherwise latest
         final activeOrder = doorOrders.isEmpty
             ? null
@@ -422,7 +430,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${house.floorName} · Green Valley Apartments',
+                            '${house.floorName} · ${house.apartmentName}',
                             style: const TextStyle(
                               fontSize: 13,
                               color: Color(0xFF64748B),

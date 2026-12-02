@@ -1,3 +1,35 @@
+class ApartmentModel {
+  final String id;
+  final String name;
+  final String address;
+  final bool isActive;
+
+  const ApartmentModel({
+    required this.id,
+    required this.name,
+    this.address = '',
+    this.isActive = true,
+  });
+
+  factory ApartmentModel.fromMap(Map<String, dynamic> map) {
+    return ApartmentModel(
+      id: map['id'] ?? '',
+      name: map['name'] ?? '',
+      address: map['address'] ?? '',
+      isActive: map['isActive'] ?? true,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'address': address,
+      'isActive': isActive,
+    };
+  }
+}
+
 class AppUserModel {
   final String uid;
   final String name;
@@ -6,6 +38,8 @@ class AppUserModel {
   final String role; // 'baiya' | 'house_owner' | 'admin'
   final String preferredLanguage;
   final String apartmentId;
+  final String apartmentName;
+  final String? blockName;
   final String? houseId;
   final String? doorNumber;
   final bool isActive;
@@ -18,6 +52,8 @@ class AppUserModel {
     required this.role,
     required this.preferredLanguage,
     required this.apartmentId,
+    this.apartmentName = 'Doshi Manor',
+    this.blockName,
     this.houseId,
     this.doorNumber,
     this.isActive = true,
@@ -26,6 +62,11 @@ class AppUserModel {
   AppUserModel copyWith({
     String? name,
     String? preferredLanguage,
+    String? apartmentId,
+    String? apartmentName,
+    String? blockName,
+    String? houseId,
+    String? doorNumber,
     bool? isActive,
   }) {
     return AppUserModel(
@@ -35,9 +76,11 @@ class AppUserModel {
       password: password,
       role: role,
       preferredLanguage: preferredLanguage ?? this.preferredLanguage,
-      apartmentId: apartmentId,
-      houseId: houseId,
-      doorNumber: doorNumber,
+      apartmentId: apartmentId ?? this.apartmentId,
+      apartmentName: apartmentName ?? this.apartmentName,
+      blockName: blockName ?? this.blockName,
+      houseId: houseId ?? this.houseId,
+      doorNumber: doorNumber ?? this.doorNumber,
       isActive: isActive ?? this.isActive,
     );
   }
@@ -50,7 +93,9 @@ class AppUserModel {
       password: map['password'] ?? '123456',
       role: map['role'] ?? 'house_owner',
       preferredLanguage: map['preferredLanguage'] ?? 'Hindi',
-      apartmentId: map['apartmentId'] ?? 'apt_green_valley',
+      apartmentId: map['apartmentId'] ?? 'apt_doshi_manor',
+      apartmentName: map['apartmentName'] ?? 'Doshi Manor',
+      blockName: map['blockName'] ?? map['floorName'],
       houseId: map['houseId'],
       doorNumber: map['doorNumber'],
       isActive: map['isActive'] ?? true,
@@ -65,6 +110,8 @@ class AppUserModel {
       'role': role,
       'preferredLanguage': preferredLanguage,
       'apartmentId': apartmentId,
+      'apartmentName': apartmentName,
+      if (blockName != null) 'floorName': blockName,
       if (houseId != null) 'houseId': houseId,
       if (doorNumber != null) 'doorNumber': doorNumber,
       'isActive': isActive,
@@ -75,6 +122,8 @@ class AppUserModel {
 class HouseUnitModel {
   final String id;
   final String apartmentId;
+  final String apartmentName;
+  /// Represents Block Name or Floor Name (e.g. 'A Block', 'B Block', 'Ground Floor')
   final String floorName;
   final int floorOrder;
   final String doorNumber;
@@ -85,6 +134,7 @@ class HouseUnitModel {
   const HouseUnitModel({
     required this.id,
     required this.apartmentId,
+    this.apartmentName = 'Doshi Manor',
     required this.floorName,
     required this.floorOrder,
     required this.doorNumber,
@@ -93,7 +143,13 @@ class HouseUnitModel {
     required this.pendingRequestsCount,
   });
 
+  String get blockName => floorName;
+
   HouseUnitModel copyWith({
+    String? apartmentName,
+    String? floorName,
+    int? floorOrder,
+    String? doorNumber,
     String? ownerName,
     String? currentStatus,
     int? pendingRequestsCount,
@@ -101,9 +157,10 @@ class HouseUnitModel {
     return HouseUnitModel(
       id: id,
       apartmentId: apartmentId,
-      floorName: floorName,
-      floorOrder: floorOrder,
-      doorNumber: doorNumber,
+      apartmentName: apartmentName ?? this.apartmentName,
+      floorName: floorName ?? this.floorName,
+      floorOrder: floorOrder ?? this.floorOrder,
+      doorNumber: doorNumber ?? this.doorNumber,
       ownerName: ownerName ?? this.ownerName,
       currentStatus: currentStatus ?? this.currentStatus,
       pendingRequestsCount: pendingRequestsCount ?? this.pendingRequestsCount,
@@ -113,10 +170,11 @@ class HouseUnitModel {
   factory HouseUnitModel.fromMap(Map<String, dynamic> map) {
     return HouseUnitModel(
       id: map['id'] ?? '',
-      apartmentId: map['apartmentId'] ?? '',
-      floorName: map['floorName'] ?? 'Ground Floor',
+      apartmentId: map['apartmentId'] ?? 'apt_doshi_manor',
+      apartmentName: map['apartmentName'] ?? 'Doshi Manor',
+      floorName: map['floorName'] ?? map['blockName'] ?? 'A Block',
       floorOrder: (map['floorOrder'] ?? 0) as int,
-      doorNumber: map['doorNumber'] ?? 'G1',
+      doorNumber: map['doorNumber'] ?? 'A1',
       ownerName: map['ownerName'],
       currentStatus: map['currentStatus'] ?? 'grey',
       pendingRequestsCount: (map['pendingRequestsCount'] ?? 0) as int,
@@ -141,6 +199,8 @@ class WorkOrderModel {
   final String id;
   final String requestId;
   final String apartmentId;
+  final String apartmentName;
+  final String blockName;
   final String houseId;
   final String doorNumber;
   final String ownerId;
@@ -171,6 +231,8 @@ class WorkOrderModel {
     required this.id,
     required this.requestId,
     required this.apartmentId,
+    this.apartmentName = 'Doshi Manor',
+    this.blockName = 'A Block',
     required this.houseId,
     required this.doorNumber,
     required this.ownerId,
@@ -197,7 +259,6 @@ class WorkOrderModel {
     this.completionRemarks,
   });
 
-  /// True when the House Owner is allowed to cancel (before work is started)
   bool get canOwnerCancel => status == 'new';
 
   WorkOrderModel copyWith({
@@ -219,6 +280,8 @@ class WorkOrderModel {
       id: id,
       requestId: requestId,
       apartmentId: apartmentId,
+      apartmentName: apartmentName,
+      blockName: blockName,
       houseId: houseId,
       doorNumber: doorNumber,
       ownerId: ownerId,
@@ -254,9 +317,11 @@ class WorkOrderModel {
     return WorkOrderModel(
       id: map['id'] ?? '',
       requestId: map['requestId'] ?? '',
-      apartmentId: map['apartmentId'] ?? 'apt_green_valley',
+      apartmentId: map['apartmentId'] ?? 'apt_doshi_manor',
+      apartmentName: map['apartmentName'] ?? 'Doshi Manor',
+      blockName: map['blockName'] ?? map['floorName'] ?? 'A Block',
       houseId: map['houseId'] ?? '',
-      doorNumber: map['doorNumber'] ?? 'G1',
+      doorNumber: map['doorNumber'] ?? 'A1',
       ownerId: map['ownerId'] ?? '',
       ownerName: map['ownerName'] ?? 'Resident',
       originalText: map['originalText'] ?? '',

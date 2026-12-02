@@ -98,6 +98,9 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     final repo = ref.watch(firestoreRepositoryProvider);
     final currentUser = ref.watch(loggedInUserProvider);
     final baiyaLang = currentUser?.preferredLanguage ?? 'Hindi';
+    final aptId = currentUser?.apartmentId ?? 'apt_doshi_manor';
+    final aptName =
+        currentUser?.apartmentName ?? repo.getApartmentById(aptId).name;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -108,16 +111,16 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
           children: [
             Text(
               _selectedTabIndex == 0
-                  ? 'Green Valley · Baiya Door Grid'
+                  ? '$aptName · Baiya Door Grid'
                   : _selectedTabIndex == 1
-                      ? 'Active & Available Requests'
+                      ? '$aptName · Active Requests'
                       : _selectedTabIndex == 2
-                          ? 'Work Done History (Paginated)'
+                          ? '$aptName · Work Done (Paginated)'
                           : 'Baiya Profile & Voice Settings',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
             ),
             Text(
-              '${currentUser?.name ?? 'Baiya'} · Voice Lang: $baiyaLang',
+              '${currentUser?.name ?? 'Baiya'} · Apartment: $aptName · Voice: $baiyaLang',
               style: const TextStyle(
                 fontSize: 11.5,
                 color: Color(0xFF64748B),
@@ -144,9 +147,11 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
         stream: repo.watchWorkOrders(),
         initialData: repo.currentWorkOrders,
         builder: (context, orderSnap) {
-          final allOrders = orderSnap.data ?? repo.currentWorkOrders;
+          final allOrders = (orderSnap.data ?? repo.currentWorkOrders)
+              .where((o) => o.apartmentId == aptId)
+              .toList();
           if (_selectedTabIndex == 0) {
-            return _buildDoorGridTab(repo);
+            return _buildDoorGridTab(repo, aptId, aptName);
           } else if (_selectedTabIndex == 1) {
             return _buildActiveJobsTab(repo, allOrders, baiyaLang);
           } else if (_selectedTabIndex == 2) {
@@ -193,13 +198,17 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     );
   }
 
-  /// TAB 0: Visual Floor x Door-Number Grid
-  Widget _buildDoorGridTab(BaiyaFirestoreRepository repo) {
+  /// TAB 0: Visual Block/Floor x Door-Number Grid configured by Admin for this Apartment
+  Widget _buildDoorGridTab(
+    BaiyaFirestoreRepository repo,
+    String aptId,
+    String aptName,
+  ) {
     return StreamBuilder<List<HouseUnitModel>>(
-      stream: repo.watchApartmentHouses(widget.apartmentId),
-      initialData: repo.currentHouses,
+      stream: repo.watchApartmentHouses(aptId),
+      initialData: repo.getHousesForApartment(aptId),
       builder: (context, snapshot) {
-        final houses = snapshot.data ?? repo.currentHouses;
+        final houses = snapshot.data ?? repo.getHousesForApartment(aptId);
         final floors = <String, List<HouseUnitModel>>{};
         for (final h in houses) {
           floors.putIfAbsent(h.floorName, () => []).add(h);
@@ -219,9 +228,9 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Tap any Door Box to hear service request & Start / Pause / Continue / Complete / Reject:',
-                    style: TextStyle(
+                  Text(
+                    '$aptName (${floors.length} Blocks · ${houses.length} Doors) — Tap any Door Box to hear service request & change status:',
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: Color(0xFF0F172A),
@@ -249,7 +258,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${entry.key}:',
+                      '${entry.key} (${entry.value.map((d) => d.doorNumber).join(', ')}):',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,

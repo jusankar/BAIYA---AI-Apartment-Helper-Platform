@@ -1,17 +1,42 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/voice_audio_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/work_order_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/firestore_repository.dart';
 
-/// Module 1 (Section 5.1 & 5.2): Baiya Visual Apartment Door-Number Grid Dashboard
-/// Displays Ground Floor [G1..G4], First Floor [F1..F4], Second Floor [S1..S4], Third Floor [T1..T4]
-/// Strictly no switch to Owner or Admin here; only Baiya grid and Logout.
-class BaiyaGridDashboard extends ConsumerWidget {
+/// Module 1: Baiya Workspace with Fixed Bottom Menu:
+/// Tab 0: Door Grid ([G1..T4] visual apartment grid)
+/// Tab 1: Active & Available Jobs (Start, Pause, Continue, Complete, Reject for Other Baiya)
+/// Tab 2: Work Done (Paginated completed jobs listing)
+/// Tab 3: Profile & Voice Audio Setup
+class BaiyaGridDashboard extends ConsumerStatefulWidget {
   final String apartmentId;
   const BaiyaGridDashboard({super.key, this.apartmentId = 'apt_green_valley'});
+
+  @override
+  ConsumerState<BaiyaGridDashboard> createState() => _BaiyaGridDashboardState();
+}
+
+class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
+  int _selectedTabIndex = 0;
+
+  // Pagination state for Tab 2 ("Work Done")
+  int _currentPage = 1;
+  int _pageSize = 5;
+
+  final VoiceAudioService _voiceService = VoiceAudioService();
+
+  static const List<String> _supportedLanguages = [
+    'Hindi',
+    'Tamil',
+    'English',
+    'Telugu',
+    'Kannada',
+    'Malayalam',
+  ];
 
   Color _resolveColor(String status) {
     switch (status) {
@@ -69,24 +94,32 @@ class BaiyaGridDashboard extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final repo = ref.watch(firestoreRepositoryProvider);
     final currentUser = ref.watch(loggedInUserProvider);
+    final baiyaLang = currentUser?.preferredLanguage ?? 'Hindi';
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         automaticallyImplyLeading: false,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Green Valley · Baiya Grid',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+            Text(
+              _selectedTabIndex == 0
+                  ? 'Green Valley · Baiya Door Grid'
+                  : _selectedTabIndex == 1
+                      ? 'Active & Available Requests'
+                      : _selectedTabIndex == 2
+                          ? 'Work Done History (Paginated)'
+                          : 'Baiya Profile & Voice Settings',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             Text(
-              '${currentUser?.name ?? 'Baiya'} · Lang: ${currentUser?.preferredLanguage ?? 'Hindi'}',
+              '${currentUser?.name ?? 'Baiya'} · Voice Lang: $baiyaLang',
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 color: Color(0xFF64748B),
                 fontWeight: FontWeight.w500,
               ),
@@ -98,6 +131,7 @@ class BaiyaGridDashboard extends ConsumerWidget {
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
             onPressed: () async {
+              await _voiceService.stop();
               await ref.read(authRepositoryProvider).signOut();
               if (context.mounted) {
                 context.go('/login');
@@ -106,161 +140,761 @@ class BaiyaGridDashboard extends ConsumerWidget {
           ),
         ],
       ),
-      body: StreamBuilder<List<HouseUnitModel>>(
-        stream: repo.watchApartmentHouses(apartmentId),
-        initialData: repo.currentHouses,
-        builder: (context, snapshot) {
-          final houses = snapshot.data ?? repo.currentHouses;
-          final floors = <String, List<HouseUnitModel>>{};
-          for (final h in houses) {
-            floors.putIfAbsent(h.floorName, () => []).add(h);
+      body: StreamBuilder<List<WorkOrderModel>>(
+        stream: repo.watchWorkOrders(),
+        initialData: repo.currentWorkOrders,
+        builder: (context, orderSnap) {
+          final allOrders = orderSnap.data ?? repo.currentWorkOrders;
+          if (_selectedTabIndex == 0) {
+            return _buildDoorGridTab(repo);
+          } else if (_selectedTabIndex == 1) {
+            return _buildActiveJobsTab(repo, allOrders, baiyaLang);
+          } else if (_selectedTabIndex == 2) {
+            return _buildWorkDonePaginatedTab(allOrders, baiyaLang);
+          } else {
+            return _buildProfileAndVoiceTab(repo, currentUser, baiyaLang);
           }
+        },
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _selectedTabIndex,
+        onTap: (index) => setState(() => _selectedTabIndex = index),
+        type: BottomNavigationBarType.fixed,
+        backgroundColor: Colors.white,
+        selectedItemColor: const Color(0xFF0F172A),
+        unselectedItemColor: const Color(0xFF64748B),
+        selectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 12,
+        ),
+        unselectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w600,
+          fontSize: 11.5,
+        ),
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.grid_view_rounded),
+            label: 'Door Grid',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.pending_actions_rounded),
+            label: 'Active Jobs',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.fact_check_rounded),
+            label: 'Work Done',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.record_voice_over_rounded),
+            label: 'Voice & Profile',
+          ),
+        ],
+      ),
+    );
+  }
 
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // 5-Color Status Legend & Instruction Banner
-              Container(
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
+  /// TAB 0: Visual Floor x Door-Number Grid
+  Widget _buildDoorGridTab(BaiyaFirestoreRepository repo) {
+    return StreamBuilder<List<HouseUnitModel>>(
+      stream: repo.watchApartmentHouses(widget.apartmentId),
+      initialData: repo.currentHouses,
+      builder: (context, snapshot) {
+        final houses = snapshot.data ?? repo.currentHouses;
+        final floors = <String, List<HouseUnitModel>>{};
+        for (final h in houses) {
+          floors.putIfAbsent(h.floorName, () => []).add(h);
+        }
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 18),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Tap any Door Box to hear service request & Start / Pause / Continue / Complete / Reject:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
+                    children: [
+                      _legendDot(BaiyaAppTheme.statusOrange, 'Pending'),
+                      _legendDot(BaiyaAppTheme.statusBlue, 'In Progress / Paused'),
+                      _legendDot(BaiyaAppTheme.statusRed, 'Urgent'),
+                      _legendDot(BaiyaAppTheme.statusGreen, 'Completed'),
+                      _legendDot(BaiyaAppTheme.statusGrey, 'No Request'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            ...floors.entries.map((entry) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Tap any Door Box to listen/view owner service request & change status:',
-                      style: TextStyle(
-                        fontSize: 12,
+                    Text(
+                      '${entry.key}:',
+                      style: const TextStyle(
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F172A),
+                        color: Color(0xFF334155),
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 6,
-                      children: [
-                        _legendDot(BaiyaAppTheme.statusOrange, 'Pending'),
-                        _legendDot(BaiyaAppTheme.statusBlue, 'In Progress'),
-                        _legendDot(BaiyaAppTheme.statusRed, 'Urgent'),
-                        _legendDot(BaiyaAppTheme.statusGreen, 'Completed'),
-                        _legendDot(BaiyaAppTheme.statusGrey, 'No Request'),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              ...floors.entries.map((entry) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${entry.key}:',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF334155),
-                        ),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 4,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                        childAspectRatio: 0.92,
                       ),
-                      const SizedBox(height: 8),
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          crossAxisSpacing: 10,
-                          mainAxisSpacing: 10,
-                          childAspectRatio: 0.92,
-                        ),
-                        itemCount: entry.value.length,
-                        itemBuilder: (context, idx) {
-                          final house = entry.value[idx];
-                          final color = _resolveColor(house.currentStatus);
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: () =>
-                                context.push('/baiya/order/${house.doorNumber}'),
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: color.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: color, width: 2),
-                              ),
-                              child: Stack(
-                                children: [
-                                  Center(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          '[${house.doorNumber}]',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 16,
-                                            color: color,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          _statusShortLabel(house.currentStatus),
-                                          textAlign: TextAlign.center,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: color,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (house.pendingRequestsCount > 0)
-                                    Positioned(
-                                      right: 0,
-                                      top: 0,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 5,
-                                          vertical: 1.5,
-                                        ),
-                                        decoration: BoxDecoration(
+                      itemCount: entry.value.length,
+                      itemBuilder: (context, idx) {
+                        final house = entry.value[idx];
+                        final color = _resolveColor(house.currentStatus);
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () =>
+                              context.push('/baiya/order/${house.doorNumber}'),
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: color.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: color, width: 2),
+                            ),
+                            child: Stack(
+                              children: [
+                                Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '[${house.doorNumber}]',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 16,
                                           color: color,
-                                          borderRadius:
-                                              BorderRadius.circular(8),
                                         ),
-                                        child: Text(
-                                          '${house.pendingRequestsCount}',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                          ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        _statusShortLabel(house.currentStatus),
+                                        textAlign: TextAlign.center,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: color,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (house.pendingRequestsCount > 0)
+                                  Positioned(
+                                    right: 0,
+                                    top: 0,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: color,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        '${house.pendingRequestsCount}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
                                         ),
                                       ),
                                     ),
-                                ],
-                              ),
+                                  ),
+                              ],
                             ),
-                          );
-                        },
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        );
+      },
+    );
+  }
+
+  /// TAB 1: Active & Available Jobs (including jobs rejected by another Baiya)
+  Widget _buildActiveJobsTab(
+    BaiyaFirestoreRepository repo,
+    List<WorkOrderModel> allOrders,
+    String baiyaLang,
+  ) {
+    final activeOrders = allOrders
+        .where((o) =>
+            o.status == 'new' ||
+            o.status == 'in_progress' ||
+            o.status == 'paused')
+        .toList();
+
+    if (activeOrders.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No active or pending requests right now.',
+            style: TextStyle(fontSize: 15, color: Color(0xFF64748B)),
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: activeOrders.length,
+      itemBuilder: (context, index) {
+        final order = activeOrders[index];
+        final isPaused = order.status == 'paused';
+        final isInProgress = order.status == 'in_progress';
+        final cardColor = isInProgress
+            ? BaiyaAppTheme.statusBlue
+            : isPaused
+                ? BaiyaAppTheme.statusOrange
+                : order.isUrgent
+                    ? BaiyaAppTheme.statusRed
+                    : BaiyaAppTheme.statusOrange;
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: cardColor, width: 1.5),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cardColor,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Door [${order.doorNumber}]',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        order.ownerName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
                       ),
                     ],
                   ),
-                );
-              }),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cardColor.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      isInProgress
+                          ? 'IN PROGRESS'
+                          : isPaused
+                              ? 'PAUSED'
+                              : order.isAvailableForOtherBaiya
+                                  ? 'OPEN FOR OTHER BAIYA'
+                                  : 'NEW REQUEST',
+                      style: TextStyle(
+                        color: cardColor,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (order.isAvailableForOtherBaiya) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFFCD34D)),
+                  ),
+                  child: Text(
+                    'Released by ${order.rejectedByBaiyaName ?? 'Previous Baiya'} (${order.rejectionReason ?? 'Busy'}) — Available for you to start!',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF92400E),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                order.translatedText,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Original (${order.originalLanguage}): ${order.originalText}',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      _voiceService.speak(
+                        text: order.translatedText,
+                        language: baiyaLang,
+                      );
+                    },
+                    icon: const Icon(Icons.volume_up_rounded, size: 18),
+                    label: Text('Hear ($baiyaLang)'),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0F172A),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () =>
+                          context.push('/baiya/order/${order.doorNumber}'),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                      label: const Text(
+                        'Manage / Change Status',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
-          );
-        },
-      ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// TAB 2 (Requirement 3): Paginated "Work Done" Listing for Baiya
+  Widget _buildWorkDonePaginatedTab(
+    List<WorkOrderModel> allOrders,
+    String baiyaLang,
+  ) {
+    final completedOrders =
+        allOrders.where((o) => o.status == 'completed').toList();
+
+    final totalCount = completedOrders.length;
+    final totalEarned = completedOrders.fold<int>(
+      0,
+      (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
+    );
+
+    final totalPages =
+        totalCount == 0 ? 1 : ((totalCount - 1) ~/ _pageSize) + 1;
+    if (_currentPage > totalPages) {
+      _currentPage = totalPages;
+    }
+
+    final startIndex = (_currentPage - 1) * _pageSize;
+    final endIndex = (startIndex + _pageSize).clamp(0, totalCount);
+    final pageItems = totalCount == 0
+        ? <WorkOrderModel>[]
+        : completedOrders.sublist(startIndex, endIndex);
+
+    return Column(
+      children: [
+        // Summary & Page Size Header
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Total Work Done: $totalCount Jobs',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  Text(
+                    'Total Earnings: ₹$totalEarned · Showing ${totalCount == 0 ? 0 : startIndex + 1}–$endIndex of $totalCount',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF16A34A),
+                    ),
+                  ),
+                ],
+              ),
+              DropdownButton<int>(
+                value: _pageSize,
+                underline: const SizedBox.shrink(),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF0F172A),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 5, child: Text('5 / page')),
+                  DropdownMenuItem(value: 10, child: Text('10 / page')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() {
+                      _pageSize = v;
+                      _currentPage = 1;
+                    });
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+
+        // Paginated List Body
+        Expanded(
+          child: pageItems.isEmpty
+              ? const Center(
+                  child: Text('No completed work orders yet.'),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: pageItems.length,
+                  itemBuilder: (context, idx) {
+                    final order = pageItems[idx];
+                    final itemNumber = startIndex + idx + 1;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFBBF7D0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF16A34A),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      '#$itemNumber · Door [${order.doorNumber}]',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    order.ownerName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                '₹${order.finalPay ?? order.estimatedPay}',
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF16A34A),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            order.translatedText,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Original (${order.originalLanguage}): ${order.originalText}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '${order.requestId} · Completed: ${order.completedAt ?? order.createdAt}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () {
+                                  _voiceService.speak(
+                                    text: order.translatedText,
+                                    language: baiyaLang,
+                                  );
+                                },
+                                child: const Row(
+                                  children: [
+                                    Icon(
+                                      Icons.volume_up_rounded,
+                                      size: 16,
+                                      color: Color(0xFF0F172A),
+                                    ),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Hear',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+
+        // Fixed Pagination Controls Bar above BottomNavigationBar
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _currentPage > 1
+                    ? () => setState(() => _currentPage--)
+                    : null,
+                icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                label: const Text('Prev'),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(totalPages, (idx) {
+                  final pageNum = idx + 1;
+                  final isCurrent = pageNum == _currentPage;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(() => _currentPage = pageNum),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: isCurrent
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '$pageNum',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: isCurrent
+                                ? Colors.white
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+              OutlinedButton.icon(
+                onPressed: _currentPage < totalPages
+                    ? () => setState(() => _currentPage++)
+                    : null,
+                icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                label: const Text('Next'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// TAB 3: Profile, Preferred Voice Language & Speaker Test
+  Widget _buildProfileAndVoiceTab(
+    BaiyaFirestoreRepository repo,
+    AppUserModel? currentUser,
+    String baiyaLang,
+  ) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Baiya Preferred Voice & Translation Language',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Owner requests will be read aloud in your selected language using Android Text-To-Speech:',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _supportedLanguages.map((lang) {
+                  final selected = lang == baiyaLang;
+                  return ChoiceChip(
+                    label: Text(lang),
+                    selected: selected,
+                    onSelected: (_) async {
+                      if (currentUser != null) {
+                        await repo.updateUserLanguage(currentUser.uid, lang);
+                        ref.read(loggedInUserProvider.notifier).state =
+                            currentUser.copyWith(preferredLanguage: lang);
+                      }
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0F172A),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () {
+                    _voiceService.speak(
+                      text:
+                          'नमस्ते भैया, आपका वॉयस स्पीकर सही काम कर रहा है। दरवाजा G2 से दूध और सब्जी का अनुरोध आया है।',
+                      language: baiyaLang,
+                    );
+                  },
+                  icon: const Icon(Icons.volume_up_rounded),
+                  label: Text(
+                    'Test Phone Speaker Voice ($baiyaLang)',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

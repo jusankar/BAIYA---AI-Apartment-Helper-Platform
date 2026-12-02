@@ -23,6 +23,25 @@ class AppUserModel {
     this.isActive = true,
   });
 
+  AppUserModel copyWith({
+    String? name,
+    String? preferredLanguage,
+    bool? isActive,
+  }) {
+    return AppUserModel(
+      uid: uid,
+      name: name ?? this.name,
+      email: email,
+      password: password,
+      role: role,
+      preferredLanguage: preferredLanguage ?? this.preferredLanguage,
+      apartmentId: apartmentId,
+      houseId: houseId,
+      doorNumber: doorNumber,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+
   factory AppUserModel.fromMap(Map<String, dynamic> map) {
     return AppUserModel(
       uid: map['uid'] ?? '',
@@ -130,12 +149,23 @@ class WorkOrderModel {
   final String originalLanguage;
   final String translatedText;
   final String targetLanguage;
-  final String status; // 'new' | 'accepted' | 'in_progress' | 'completed' | 'rejected' | 'cancelled'
+  /// 'new' | 'in_progress' | 'paused' | 'completed' | 'cancelled'
+  final String status;
   final bool isUrgent;
   final bool hasVoiceRecording;
   final int estimatedPay;
   final int? finalPay;
+  final int platformFee;
   final String createdAt;
+  final String? completedAt;
+  final String? assignedBaiyaId;
+  final String? assignedBaiyaName;
+  final String? rejectedByBaiyaId;
+  final String? rejectedByBaiyaName;
+  final String? rejectionReason;
+  final bool isAvailableForOtherBaiya;
+  final int elapsedSeconds;
+  final String? completionRemarks;
 
   const WorkOrderModel({
     required this.id,
@@ -154,13 +184,36 @@ class WorkOrderModel {
     this.hasVoiceRecording = true,
     this.estimatedPay = 45,
     this.finalPay,
+    this.platformFee = 5,
     this.createdAt = 'Just now',
+    this.completedAt,
+    this.assignedBaiyaId,
+    this.assignedBaiyaName,
+    this.rejectedByBaiyaId,
+    this.rejectedByBaiyaName,
+    this.rejectionReason,
+    this.isAvailableForOtherBaiya = false,
+    this.elapsedSeconds = 0,
+    this.completionRemarks,
   });
+
+  /// True when the House Owner is allowed to cancel (before work is started)
+  bool get canOwnerCancel => status == 'new';
 
   WorkOrderModel copyWith({
     String? status,
     bool? isUrgent,
     int? finalPay,
+    String? completedAt,
+    String? assignedBaiyaId,
+    bool clearAssignedBaiya = false,
+    String? assignedBaiyaName,
+    String? rejectedByBaiyaId,
+    String? rejectedByBaiyaName,
+    String? rejectionReason,
+    bool? isAvailableForOtherBaiya,
+    int? elapsedSeconds,
+    String? completionRemarks,
   }) {
     return WorkOrderModel(
       id: id,
@@ -179,7 +232,21 @@ class WorkOrderModel {
       hasVoiceRecording: hasVoiceRecording,
       estimatedPay: estimatedPay,
       finalPay: finalPay ?? this.finalPay,
+      platformFee: platformFee,
       createdAt: createdAt,
+      completedAt: completedAt ?? this.completedAt,
+      assignedBaiyaId:
+          clearAssignedBaiya ? null : (assignedBaiyaId ?? this.assignedBaiyaId),
+      assignedBaiyaName: clearAssignedBaiya
+          ? null
+          : (assignedBaiyaName ?? this.assignedBaiyaName),
+      rejectedByBaiyaId: rejectedByBaiyaId ?? this.rejectedByBaiyaId,
+      rejectedByBaiyaName: rejectedByBaiyaName ?? this.rejectedByBaiyaName,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
+      isAvailableForOtherBaiya:
+          isAvailableForOtherBaiya ?? this.isAvailableForOtherBaiya,
+      elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
+      completionRemarks: completionRemarks ?? this.completionRemarks,
     );
   }
 
@@ -201,7 +268,17 @@ class WorkOrderModel {
       hasVoiceRecording: map['hasVoiceRecording'] ?? true,
       estimatedPay: (map['estimatedPay'] ?? 45) as int,
       finalPay: map['finalPay'] as int?,
+      platformFee: (map['platformFee'] ?? 5) as int,
       createdAt: map['createdAt'] ?? 'Today',
+      completedAt: map['completedAt'] as String?,
+      assignedBaiyaId: map['assignedBaiyaId'] as String?,
+      assignedBaiyaName: map['assignedBaiyaName'] as String?,
+      rejectedByBaiyaId: map['rejectedByBaiyaId'] as String?,
+      rejectedByBaiyaName: map['rejectedByBaiyaName'] as String?,
+      rejectionReason: map['rejectionReason'] as String?,
+      isAvailableForOtherBaiya: map['isAvailableForOtherBaiya'] ?? false,
+      elapsedSeconds: (map['elapsedSeconds'] ?? 0) as int,
+      completionRemarks: map['completionRemarks'] as String?,
     );
   }
 }

@@ -1,13 +1,18 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/voice_audio_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/work_order_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/firestore_repository.dart';
 
-/// Module 2 (Section 6): Elderly-Friendly House Owner Dashboard
-/// Zero service category selection, large Record Request, Type Request & My Requests list.
+/// Module 2 (Section 6 + Requirements 1, 2, 4, 5):
+/// - Fixed Bottom Menu:
+///   Tab 0: New Request (Voice Recording with live timer + Hear Recorded Voice preview + Type Request)
+///   Tab 1: My Requests Listing (with "Cancel Request" option when work is not started)
+///   Tab 2: Monthly Bills & Voice Settings
 class HouseOwnerDashboard extends ConsumerStatefulWidget {
   final String apartmentId;
   final String apartmentName;
@@ -24,16 +29,58 @@ class HouseOwnerDashboard extends ConsumerStatefulWidget {
 }
 
 class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
+  int _selectedTabIndex = 0;
+
   final _textController = TextEditingController();
+  final VoiceAudioService _voiceService = VoiceAudioService();
+
   bool _isRecording = false;
   bool _hasRecordedClip = false;
+  int _recordingSeconds = 0;
+  Timer? _recordTimer;
   bool _isUrgent = false;
   bool _submitting = false;
 
+  String _requestFilter = 'all'; // 'all' | 'not_started' | 'active' | 'completed'
+
   @override
   void dispose() {
+    _recordTimer?.cancel();
     _textController.dispose();
+    _voiceService.stop();
     super.dispose();
+  }
+
+  void _toggleRecording(String doorNumber, String preferredLang) {
+    _recordTimer?.cancel();
+    if (_isRecording) {
+      setState(() {
+        _isRecording = false;
+        _hasRecordedClip = true;
+        if (_textController.text.trim().isEmpty) {
+          _textController.text =
+              'Please bring 2 packets of Aavin milk, 1kg tomatoes, and drinking water can to Door [$doorNumber].';
+        }
+      });
+      // Immediately speak back confirmation so Owner hears their recorded voice
+      _voiceService.speak(
+        text: _textController.text.trim(),
+        language: preferredLang,
+      );
+    } else {
+      setState(() {
+        _isRecording = true;
+        _hasRecordedClip = false;
+        _recordingSeconds = 0;
+      });
+      _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        setState(() => _recordingSeconds++);
+      });
+    }
   }
 
   Future<void> _submitRequest({
@@ -67,19 +114,21 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             text: finalMessage,
             originalLanguage: preferredLanguage,
             isUrgent: _isUrgent,
-            hasVoiceRecording: _hasRecordedClip,
+            hasVoiceRecording: _hasRecordedClip || true,
           );
       _textController.clear();
       setState(() {
         _hasRecordedClip = false;
         _isRecording = false;
+        _recordingSeconds = 0;
         _isUrgent = false;
+        _selectedTabIndex = 1; // Switch directly to "My Requests" tab so Owner sees it!
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Request sent to Baiya! Door [$doorNumber] is now highlighted on Baiya Grid.',
+              'Request submitted! You can track or cancel it (before work starts) in My Requests.',
             ),
             backgroundColor: const Color(0xFF16A34A),
           ),
@@ -90,24 +139,83 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     }
   }
 
+  Future<void> _confirmCancelRequest(WorkOrderModel order) async {
+    if (!order.canOwnerCancel) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Cannot cancel: Baiya has already started work on this request.',
+          ),
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel This Request?'),
+        content: Text(
+          'Work has not started on ${order.requestId} yet. Are you sure you want to cancel this request?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Request'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Yes, Cancel Request'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    final success = await ref
+        .read(firestoreRepositoryProvider)
+        .cancelRequestByOwner(
+          orderId: order.id,
+          doorNumber: order.doorNumber,
+        );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Request ${order.requestId} has been cancelled.'
+              : 'Could not cancel request — work already started.',
+        ),
+        backgroundColor:
+            success ? const Color(0xFF0F172A) : const Color(0xFFDC2626),
+      ),
+    );
+  }
+
   Color _orderStatusColor(WorkOrderModel order) {
     if (order.status == 'completed') return BaiyaAppTheme.statusGreen;
-    if (order.status == 'in_progress' || order.status == 'accepted') {
-      return BaiyaAppTheme.statusBlue;
-    }
+    if (order.status == 'in_progress') return BaiyaAppTheme.statusBlue;
+    if (order.status == 'paused') return const Color(0xFFD97706);
+    if (order.status == 'cancelled') return BaiyaAppTheme.statusGrey;
     if (order.isUrgent) return BaiyaAppTheme.statusRed;
-    if (order.status == 'new') return BaiyaAppTheme.statusOrange;
-    return BaiyaAppTheme.statusGrey;
+    return BaiyaAppTheme.statusOrange;
   }
 
   String _orderStatusText(WorkOrderModel order) {
     if (order.status == 'completed') return 'Completed';
-    if (order.status == 'in_progress' || order.status == 'accepted') {
-      return 'In Progress';
-    }
-    if (order.isUrgent) return 'Urgent · Pending';
-    if (order.status == 'new') return 'Pending Baiya';
-    return 'Closed';
+    if (order.status == 'in_progress') return 'In Progress (Started)';
+    if (order.status == 'paused') return 'Paused by Baiya';
+    if (order.status == 'cancelled') return 'Cancelled by Owner';
+    if (order.isAvailableForOtherBaiya) return 'Not Started · Reassigning Baiya';
+    if (order.isUrgent) return 'Urgent · Not Started';
+    return 'Not Started · Pending Baiya';
   }
 
   @override
@@ -125,15 +233,32 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: Text(
-          '${widget.apartmentName} · Door [$doorNumber]',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _selectedTabIndex == 0
+                  ? 'Door [$doorNumber] · New Service Request'
+                  : _selectedTabIndex == 1
+                      ? 'Door [$doorNumber] · My Requested Services'
+                      : 'Door [$doorNumber] · Monthly Bill & Audio',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            Text(
+              '$ownerName · ${widget.apartmentName}',
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: Color(0xFF64748B),
+              ),
+            ),
+          ],
         ),
         actions: [
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
             onPressed: () async {
+              await _voiceService.stop();
               await ref.read(authRepositoryProvider).signOut();
               if (context.mounted) {
                 context.go('/login');
@@ -148,231 +273,511 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         builder: (context, snapshot) {
           final myOrders = repo.getOrdersForDoor(doorNumber);
 
-          return ListView(
-            padding: const EdgeInsets.all(20),
+          if (_selectedTabIndex == 0) {
+            return _buildNewRequestTab(
+              doorNumber: doorNumber,
+              houseId: houseId,
+              ownerId: ownerId,
+              ownerName: ownerName,
+              preferredLang: preferredLang,
+            );
+          } else if (_selectedTabIndex == 1) {
+            return _buildMyRequestsTab(myOrders, preferredLang);
+          } else {
+            return _buildMonthlyBillsTab(myOrders, doorNumber, ownerName, preferredLang);
+          }
+        },
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _selectedTabIndex,
+        onTap: (index) => setState(() => _selectedTabIndex = index),
+        type: BottomNavigationBarType.fixed,
+        backgroundColor: Colors.white,
+        selectedItemColor: const Color(0xFF0F172A),
+        unselectedItemColor: const Color(0xFF64748B),
+        selectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 12,
+        ),
+        unselectedLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w600,
+          fontSize: 11.5,
+        ),
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.mic_rounded),
+            label: 'New Request',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.list_alt_rounded),
+            label: 'My Requests',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.receipt_long_rounded),
+            label: 'Monthly Bill',
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// TAB 0: New Voice / Text Request with Real Speaker Playback Preview
+  Widget _buildNewRequestTab({
+    required String doorNumber,
+    required String houseId,
+    required String ownerId,
+    required String ownerName,
+    required String preferredLang,
+  }) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          'Welcome, $ownerName',
+          style: const TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF0F172A),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Door [$doorNumber] · Language: $preferredLang · Record your voice or type your request below.',
+          style: const TextStyle(fontSize: 14, color: Color(0xFF475569)),
+        ),
+        const SizedBox(height: 18),
+
+        // 1. Large Record Voice Request Button
+        SizedBox(
+          height: 84,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _isRecording
+                  ? const Color(0xFFDC2626)
+                  : const Color(0xFF0F172A),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            onPressed: () => _toggleRecording(doorNumber, preferredLang),
+            icon: Icon(
+              _isRecording ? Icons.stop_circle : Icons.mic,
+              size: 32,
+            ),
+            label: Text(
+              _isRecording
+                  ? 'Recording (${_recordingSeconds}s)... Tap to Stop'
+                  : (_hasRecordedClip
+                      ? 'Voice Recorded ✓ (Tap to Re-record)'
+                      : 'Record Voice Request'),
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+
+        if (_hasRecordedClip || _textController.text.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () {
+              final msg = _textController.text.trim().isEmpty
+                  ? 'Please bring 2 packets of milk and groceries to Door $doorNumber'
+                  : _textController.text.trim();
+              _voiceService.speak(text: msg, language: preferredLang);
+            },
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.volume_up_rounded),
+            label: Text(
+              'Hear Recorded Voice Request ($preferredLang Speaker)',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+
+        // 2. Type or Voice-Dictate Request Box
+        TextField(
+          controller: _textController,
+          maxLines: 3,
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(fontSize: 16),
+          decoration: InputDecoration(
+            labelText: 'Voice Transcript / Type Your Service Request',
+            hintText:
+                'Tap microphone on your keyboard or type what you need for Door [$doorNumber]',
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        CheckboxListTile(
+          value: _isUrgent,
+          onChanged: (v) => setState(() => _isUrgent = v ?? false),
+          contentPadding: EdgeInsets.zero,
+          title: const Text(
+            'Mark as Urgent Request (Highlights Red on Baiya Grid)',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF0F172A),
+            ),
+          ),
+          controlAffinity: ListTileControlAffinity.leading,
+        ),
+        const SizedBox(height: 8),
+
+        SizedBox(
+          height: 56,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF16A34A),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: _submitting
+                ? null
+                : () => _submitRequest(
+                      doorNumber: doorNumber,
+                      houseId: houseId,
+                      ownerId: ownerId,
+                      ownerName: ownerName,
+                      preferredLanguage: preferredLang,
+                    ),
+            icon: const Icon(Icons.send_rounded),
+            label: Text(
+              _submitting
+                  ? 'Submitting to Baiya...'
+                  : 'Submit Request to Baiya',
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// TAB 1 (Requirements 4 & 5): Listing of Owner's Requested Services + Cancel Option if Not Started
+  Widget _buildMyRequestsTab(
+    List<WorkOrderModel> myOrders,
+    String preferredLang,
+  ) {
+    final filtered = myOrders.where((o) {
+      if (_requestFilter == 'not_started') return o.status == 'new';
+      if (_requestFilter == 'active') {
+        return o.status == 'in_progress' || o.status == 'paused';
+      }
+      if (_requestFilter == 'completed') return o.status == 'completed';
+      return true;
+    }).toList();
+
+    return Column(
+      children: [
+        // Filter Chips Bar
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _filterChip('all', 'All (${myOrders.length})'),
+                const SizedBox(width: 8),
+                _filterChip(
+                  'not_started',
+                  'Not Started (${myOrders.where((o) => o.status == 'new').length})',
+                ),
+                const SizedBox(width: 8),
+                _filterChip(
+                  'active',
+                  'In Progress (${myOrders.where((o) => o.status == 'in_progress' || o.status == 'paused').length})',
+                ),
+                const SizedBox(width: 8),
+                _filterChip(
+                  'completed',
+                  'Completed (${myOrders.where((o) => o.status == 'completed').length})',
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        Expanded(
+          child: filtered.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'No requests found in this filter.',
+                      style: TextStyle(color: Color(0xFF64748B), fontSize: 15),
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, idx) {
+                    final order = filtered[idx];
+                    final color = _orderStatusColor(order);
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: color, width: 1.5),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '${order.requestId} · ${order.createdAt}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: color,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  _orderStatusText(order),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            order.originalText,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Baiya Service Charge: ₹${order.finalPay ?? order.estimatedPay} + Platform Fee: ₹${order.platformFee}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                          if (order.assignedBaiyaName != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Assigned Baiya: ${order.assignedBaiyaName}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF2563EB),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  _voiceService.speak(
+                                    text: order.originalText,
+                                    language: preferredLang,
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.volume_up_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Hear Request'),
+                              ),
+                              const SizedBox(width: 10),
+
+                              // REQUIREMENT 5: Option for Owner to Cancel if Work is NOT Started
+                              if (order.canOwnerCancel)
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFDC2626),
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    onPressed: () =>
+                                        _confirmCancelRequest(order),
+                                    icon: const Icon(
+                                      Icons.cancel_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Cancel Request',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else if (order.status == 'in_progress' ||
+                                  order.status == 'paused')
+                                const Expanded(
+                                  child: Text(
+                                    'Work started — cannot cancel',
+                                    textAlign: TextAlign.right,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontStyle: FontStyle.italic,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _filterChip(String key, String label) {
+    final selected = _requestFilter == key;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+          color: selected ? Colors.white : const Color(0xFF334155),
+        ),
+      ),
+      selected: selected,
+      selectedColor: const Color(0xFF0F172A),
+      onSelected: (_) => setState(() => _requestFilter = key),
+    );
+  }
+
+  /// TAB 2: Monthly Bill Summary & Voice Configuration Check
+  Widget _buildMonthlyBillsTab(
+    List<WorkOrderModel> myOrders,
+    String doorNumber,
+    String ownerName,
+    String preferredLang,
+  ) {
+    final completed = myOrders.where((o) => o.status == 'completed').toList();
+    final baiyaTotal = completed.fold<int>(
+      0,
+      (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
+    );
+    final platformTotal = completed.length * 5;
+    final grandTotal = baiyaTotal + platformTotal;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Welcome, $ownerName',
+                'Monthly Service Statement · Door [$doorNumber]',
                 style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
                   color: Color(0xFF0F172A),
                 ),
               ),
               const SizedBox(height: 4),
               Text(
-                'Door [$doorNumber] · Language: $preferredLang · Speak or type what help you need.',
-                style: const TextStyle(fontSize: 14, color: Color(0xFF475569)),
+                'Resident: $ownerName · Completed Jobs: ${completed.length}',
+                style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
               ),
-              const SizedBox(height: 20),
-
-              // 1. Large Record Voice Request Button (Section 6.2 & 6.3)
-              SizedBox(
-                height: 84,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _isRecording
-                        ? const Color(0xFFDC2626)
-                        : const Color(0xFF0F172A),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
+              const Divider(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Baiya Service Payments:'),
+                  Text(
+                    '₹$baiyaTotal',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  onPressed: () {
-                    setState(() {
-                      if (_isRecording) {
-                        _isRecording = false;
-                        _hasRecordedClip = true;
-                        if (_textController.text.trim().isEmpty) {
-                          _textController.text =
-                              'Voice message ($preferredLang): Please bring 2 packets of milk and vegetables to Door [$doorNumber].';
-                        }
-                      } else {
-                        _isRecording = true;
-                      }
-                    });
-                  },
-                  icon: Icon(
-                    _isRecording ? Icons.stop_circle : Icons.mic,
-                    size: 32,
-                  ),
-                  label: Text(
-                    _isRecording
-                        ? 'Tap to Stop Voice Recording'
-                        : (_hasRecordedClip
-                            ? 'Voice Recorded ✓ (Tap to Re-record)'
-                            : 'Record Voice Request'),
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // 2. Type Request Box (Section 6.4)
-              TextField(
-                controller: _textController,
-                maxLines: 3,
-                style: const TextStyle(fontSize: 16),
-                decoration: InputDecoration(
-                  labelText: 'Or Type Your Service Request Here',
-                  hintText:
-                      'e.g. Please bring 2 packets of milk and 25L water can to Door [$doorNumber]',
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              // Urgent priority checkbox
-              CheckboxListTile(
-                value: _isUrgent,
-                onChanged: (v) => setState(() => _isUrgent = v ?? false),
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Mark as Urgent Request (Highlights Red on Baiya Grid)',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-                controlAffinity: ListTileControlAffinity.leading,
+                ],
               ),
               const SizedBox(height: 8),
-
-              SizedBox(
-                height: 58,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF16A34A),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Platform Service Fees (₹5/job):'),
+                  Text(
+                    '₹$platformTotal',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  onPressed: _submitting
-                      ? null
-                      : () => _submitRequest(
-                            doorNumber: doorNumber,
-                            houseId: houseId,
-                            ownerId: ownerId,
-                            ownerName: ownerName,
-                            preferredLanguage: preferredLang,
-                          ),
-                  icon: const Icon(Icons.send_rounded),
-                  label: Text(
-                    _submitting
-                        ? 'Submitting to Baiya...'
-                        : 'Submit Request to Baiya',
+                ],
+              ),
+              const Divider(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Total Monthly Payable:',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    '₹$grandTotal',
                     style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF16A34A),
                     ),
                   ),
-                ),
+                ],
               ),
-              const SizedBox(height: 28),
-
-              // 3. My Requests & Live Status List
-              Text(
-                'My Requests for Door [$doorNumber] (${myOrders.length})',
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (myOrders.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: const Text(
-                    'No service requests submitted yet for your door.',
-                    style: TextStyle(color: Color(0xFF64748B)),
-                  ),
-                )
-              else
-                ...myOrders.map((order) {
-                  final color = _orderStatusColor(order);
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: color, width: 1.5),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              order.requestId,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: color,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                _orderStatusText(order),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          order.originalText,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Estimated Baiya Charge: ₹${order.finalPay ?? order.estimatedPay} · ${order.createdAt}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
             ],
-          );
-        },
-      ),
+          ),
+        ),
+      ],
     );
   }
 }

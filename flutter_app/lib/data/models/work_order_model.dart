@@ -270,6 +270,10 @@ class WorkOrderModel {
   bool get canOwnerCancel => status == 'new';
 
   WorkOrderModel copyWith({
+    String? originalText,
+    String? originalLanguage,
+    String? translatedText,
+    String? targetLanguage,
     String? status,
     bool? isUrgent,
     int? finalPay,
@@ -294,10 +298,10 @@ class WorkOrderModel {
       doorNumber: doorNumber,
       ownerId: ownerId,
       ownerName: ownerName,
-      originalText: originalText,
-      originalLanguage: originalLanguage,
-      translatedText: translatedText,
-      targetLanguage: targetLanguage,
+      originalText: originalText ?? this.originalText,
+      originalLanguage: originalLanguage ?? this.originalLanguage,
+      translatedText: translatedText ?? this.translatedText,
+      targetLanguage: targetLanguage ?? this.targetLanguage,
       status: status ?? this.status,
       isUrgent: isUrgent ?? this.isUrgent,
       hasVoiceRecording: hasVoiceRecording,

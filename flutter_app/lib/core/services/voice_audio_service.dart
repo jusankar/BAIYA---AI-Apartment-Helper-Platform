@@ -16,7 +16,7 @@ class VoiceAudioService {
   List<LocaleName> _availableLocales = [];
 
   static String resolveTtsLocale(String language) {
-    switch (language.toLowerCase()) {
+    switch (language.trim().toLowerCase()) {
       case 'hindi':
         return 'hi-IN';
       case 'tamil':
@@ -33,21 +33,24 @@ class VoiceAudioService {
     }
   }
 
+  /// Never include English ('en_IN' / 'en-IN') in non-English language candidate lists,
+  /// so speaking in Tamil ('ta-IN') or Hindi ('hi-IN') always passes the native locale
+  /// directly to Android's SpeechRecognizer and returns native script (e.g., தமிழ்).
   static List<String> resolveSttCandidates(String language) {
-    switch (language.toLowerCase()) {
+    switch (language.trim().toLowerCase()) {
       case 'hindi':
-        return ['hi_IN', 'hi-IN', 'en_IN', 'en-IN'];
+        return ['hi-IN', 'hi_IN', 'hi'];
       case 'tamil':
-        return ['ta_IN', 'ta-IN', 'en_IN', 'en-IN'];
+        return ['ta-IN', 'ta_IN', 'ta'];
       case 'telugu':
-        return ['te_IN', 'te-IN', 'en_IN', 'en-IN'];
+        return ['te-IN', 'te_IN', 'te'];
       case 'kannada':
-        return ['kn_IN', 'kn-IN', 'en_IN', 'en-IN'];
+        return ['kn-IN', 'kn_IN', 'kn'];
       case 'malayalam':
-        return ['ml_IN', 'ml-IN', 'en_IN', 'en-IN'];
+        return ['ml-IN', 'ml_IN', 'ml'];
       case 'english':
       default:
-        return ['en_IN', 'en-IN', 'en_US', 'en-US'];
+        return ['en-IN', 'en_IN', 'en-US', 'en_US'];
     }
   }
 
@@ -81,22 +84,34 @@ class VoiceAudioService {
     }
   }
 
-  String? _pickBestSttLocale(String language) {
-    if (_availableLocales.isEmpty) return null;
+  String _pickBestSttLocale(String language) {
     final candidates = resolveSttCandidates(language);
+    final primaryPrefix = candidates.first.toLowerCase().split(RegExp(r'[-_]')).first;
+
     for (final candidate in candidates) {
       final normCandidate = candidate.toLowerCase().replaceAll('-', '_');
       for (final loc in _availableLocales) {
         final normLoc = loc.localeId.toLowerCase().replaceAll('-', '_');
-        if (normLoc == normCandidate || normLoc.startsWith(normCandidate.split('_').first)) {
+        if (normLoc == normCandidate) {
           return loc.localeId;
         }
       }
     }
-    return null;
+
+    for (final loc in _availableLocales) {
+      final normLoc = loc.localeId.toLowerCase().replaceAll('-', '_');
+      if (normLoc.startsWith('${primaryPrefix}_') || normLoc == primaryPrefix) {
+        return loc.localeId;
+      }
+    }
+
+    // Always pass explicit BCP-47 locale (e.g., 'ta-IN') to Android SpeechRecognizer
+    // even if offline locales list didn't enumerate it.
+    return resolveTtsLocale(language);
   }
 
-  /// Starts real microphone speech recognition and streams recognized words live.
+  /// Starts real microphone speech recognition in the requested language (e.g. Tamil 'ta-IN')
+  /// and streams recognized words live.
   Future<bool> startListening({
     required String language,
     required void Function(String recognizedWords, bool isFinal) onResult,
@@ -123,6 +138,7 @@ class VoiceAudioService {
     }
 
     final localeId = _pickBestSttLocale(language);
+    debugPrint('Starting SpeechToText with localeId: $localeId for language: $language');
 
     await _speech.listen(
       localeId: localeId,
@@ -176,12 +192,25 @@ class VoiceAudioService {
     try {
       await _tts.stop();
       final locale = resolveTtsLocale(language);
-      final isAvailable = await _tts.isLanguageAvailable(locale);
-      if (isAvailable == true) {
+      final altLocale = locale.replaceAll('-', '_');
+
+      // Set the target language directly on Android TTS (supports ta-IN, hi-IN, te-IN, etc.)
+      try {
+        final available = await _tts.isLanguageAvailable(locale);
+        if (available == true) {
+          await _tts.setLanguage(locale);
+        } else {
+          final altAvailable = await _tts.isLanguageAvailable(altLocale);
+          if (altAvailable == true) {
+            await _tts.setLanguage(altLocale);
+          } else {
+            await _tts.setLanguage(locale);
+          }
+        }
+      } catch (_) {
         await _tts.setLanguage(locale);
-      } else {
-        await _tts.setLanguage('en-IN');
       }
+
       _tts.setCompletionHandler(() {
         onComplete?.call();
       });

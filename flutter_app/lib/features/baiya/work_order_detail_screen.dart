@@ -348,6 +348,26 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
     );
   }
 
+  String? _resolvedTranslatedText;
+  String? _lastTranslatedKey;
+
+  Future<void> _ensureTranslatedForBaiya(
+    BaiyaFirestoreRepository repo,
+    WorkOrderModel order,
+    String baiyaLang,
+  ) async {
+    final key = '${order.id}_${baiyaLang}_${order.originalText}';
+    if (_lastTranslatedKey == key && _resolvedTranslatedText != null) {
+      return;
+    }
+    _lastTranslatedKey = key;
+    final translated = await repo.getTranslatedTextForOrder(order, baiyaLang);
+    if (!mounted) return;
+    setState(() {
+      _resolvedTranslatedText = translated;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(firestoreRepositoryProvider);
@@ -360,29 +380,35 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
       stream: repo.watchWorkOrders(),
       initialData: repo.currentWorkOrders,
       builder: (context, orderSnap) {
-        final house = repo.getHouseByDoor(widget.orderId, apartmentId: aptId) ??
-            HouseUnitModel(
-              id: 'house_${aptId ?? ''}_${widget.orderId}',
-              apartmentId: aptId ?? '',
-              apartmentName: currentUser?.apartmentName ?? '',
-              floorName: '',
-              floorOrder: 0,
-              doorNumber: widget.orderId,
-              currentStatus: 'grey',
-              pendingRequestsCount: 0,
-            );
-        final doorOrders =
-            repo.getOrdersForDoor(widget.orderId, apartmentId: aptId);
-        // Prefer active order ('new', 'in_progress', 'paused'), otherwise latest
-        final activeOrder = doorOrders.isEmpty
-            ? null
-            : doorOrders.firstWhere(
-                (o) =>
-                    o.status == 'new' ||
-                    o.status == 'in_progress' ||
-                    o.status == 'paused',
-                orElse: () => doorOrders.first,
-              );
+        // Look up the specific clicked task by its unique orderId (or fallback to doorNumber)
+        final activeOrder =
+            repo.getOrderById(widget.orderId, apartmentId: aptId);
+        final resolvedDoorNumber =
+            activeOrder?.doorNumber ?? widget.orderId;
+
+        final house =
+            repo.getHouseByDoor(resolvedDoorNumber, apartmentId: aptId) ??
+                HouseUnitModel(
+                  id: 'house_${aptId ?? ''}_$resolvedDoorNumber',
+                  apartmentId: aptId ?? '',
+                  apartmentName: currentUser?.apartmentName ?? '',
+                  floorName: activeOrder?.blockName ?? '',
+                  floorOrder: 0,
+                  doorNumber: resolvedDoorNumber,
+                  ownerName: activeOrder?.ownerName,
+                  currentStatus: 'grey',
+                  pendingRequestsCount: 0,
+                );
+
+        if (activeOrder != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _ensureTranslatedForBaiya(repo, activeOrder, baiyaLang);
+          });
+        }
+
+        final displayTranslatedText = _resolvedTranslatedText ??
+            activeOrder?.translatedText ??
+            '';
 
         _syncLiveTimerWithOrder(activeOrder);
         final statusColor = _resolveColor(house.currentStatus);
@@ -391,7 +417,9 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
           backgroundColor: const Color(0xFFF8FAFC),
           appBar: AppBar(
             title: Text(
-              'Door [${house.doorNumber}] · Service & Status',
+              activeOrder != null
+                  ? 'Door [${house.doorNumber}] · ${activeOrder.requestId}'
+                  : 'Door [${house.doorNumber}] · Service & Status',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
             ),
           ),
@@ -431,7 +459,9 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            house.ownerName ?? 'Resident (${house.doorNumber})',
+                            activeOrder?.ownerName ??
+                                house.ownerName ??
+                                'Resident (${house.doorNumber})',
                             style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
@@ -573,7 +603,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                     const SizedBox(height: 12),
 
                     if (activeOrder != null) ...[
-                      // Translated instruction for Baiya
+                      // Translated instruction for Baiya in Baiya's language
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(14),
@@ -595,7 +625,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              activeOrder.translatedText,
+                              displayTranslatedText,
                               style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
@@ -608,7 +638,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                       ),
                       const SizedBox(height: 12),
 
-                      // Original Owner Request
+                      // Original Owner Request (Original Voice Transcript)
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(14),
@@ -621,7 +651,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Original Owner Request (${activeOrder.originalLanguage} · ${activeOrder.createdAt}):',
+                              'Owner Original Voice (${activeOrder.originalLanguage} · ${activeOrder.createdAt}):',
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -632,7 +662,7 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                             Text(
                               activeOrder.originalText,
                               style: const TextStyle(
-                                fontSize: 15,
+                                fontSize: 15.5,
                                 fontWeight: FontWeight.w600,
                                 color: Color(0xFF334155),
                                 height: 1.35,
@@ -666,7 +696,9 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                       ),
                       const SizedBox(height: 14),
 
-                      // REAL ANDROID TTS VOICE PLAYBACK BUTTONS
+                      // REAL ANDROID TTS VOICE PLAYBACK BUTTONS:
+                      // 1) "Hear in <baiyaLang>" -> speaks ONLY the translated text in Baiya's language
+                      // 2) "Owner (<originalLanguage>)" -> speaks ONLY the Owner's original spoken words in Owner's original language
                       const Text(
                         'Hear Voice Request (Plays through Phone Speaker):',
                         style: TextStyle(
@@ -680,11 +712,22 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                         children: [
                           Expanded(
                             child: ElevatedButton.icon(
-                              onPressed: () => _toggleVoicePlayback(
-                                mode: 'translated',
-                                textToSpeak: activeOrder.translatedText,
-                                language: baiyaLang,
-                              ),
+                              onPressed: () async {
+                                final translated =
+                                    await repo.getTranslatedTextForOrder(
+                                  activeOrder,
+                                  baiyaLang,
+                                );
+                                if (!mounted) return;
+                                setState(() {
+                                  _resolvedTranslatedText = translated;
+                                });
+                                await _toggleVoicePlayback(
+                                  mode: 'translated',
+                                  textToSpeak: translated,
+                                  language: baiyaLang,
+                                );
+                              },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: (_isPlayingVoice &&
                                         _playingMode == 'translated')
@@ -768,14 +811,16 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
                                     size: 18,
                                   ),
                                   const SizedBox(width: 6),
-                                  Text(
-                                    _playingMode == 'translated'
-                                        ? 'Speaking aloud in $baiyaLang...'
-                                        : 'Speaking Owner Request (${activeOrder.originalLanguage})...',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF1D4ED8),
+                                  Expanded(
+                                    child: Text(
+                                      _playingMode == 'translated'
+                                          ? 'Speaking translated request in $baiyaLang...'
+                                          : 'Playing Owner Original Voice (${activeOrder.originalLanguage})...',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF1D4ED8),
+                                      ),
                                     ),
                                   ),
                                 ],

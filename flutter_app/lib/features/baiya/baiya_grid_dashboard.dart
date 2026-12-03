@@ -301,7 +301,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                         return InkWell(
                           borderRadius: BorderRadius.circular(14),
                           onTap: () =>
-                              context.push('/baiya/order/${house.doorNumber}'),
+                              context.push('/baiya/door/${house.doorNumber}'),
                           child: Container(
                             padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
@@ -453,10 +453,10 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        order.ownerName,
+                        '${order.ownerName} · ${order.requestId}',
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
-                          fontSize: 14,
+                          fontSize: 13.5,
                         ),
                       ),
                     ],
@@ -517,7 +517,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Original (${order.originalLanguage}): ${order.originalText}',
+                'Owner (${order.originalLanguage}): ${order.originalText}',
                 style: const TextStyle(
                   fontSize: 12.5,
                   color: Color(0xFF64748B),
@@ -527,14 +527,18 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
               Row(
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () {
-                      _voiceService.speak(
-                        text: order.translatedText,
+                    onPressed: () async {
+                      final translated = await repo.getTranslatedTextForOrder(
+                        order,
+                        baiyaLang,
+                      );
+                      await _voiceService.speak(
+                        text: translated,
                         language: baiyaLang,
                       );
                     },
                     icon: const Icon(Icons.volume_up_rounded, size: 18),
-                    label: Text('Hear ($baiyaLang)'),
+                    label: Text('Hear in $baiyaLang'),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -544,10 +548,10 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: () =>
-                          context.push('/baiya/order/${order.doorNumber}'),
+                          context.push('/baiya/order/${order.id}'),
                       icon: const Icon(Icons.open_in_new_rounded, size: 17),
                       label: const Text(
-                        'Manage / Change Status',
+                        'Service & Status',
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),

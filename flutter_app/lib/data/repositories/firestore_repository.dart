@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../core/services/translation_service.dart';
 import '../../firebase_options.dart';
 import '../models/work_order_model.dart';
 
@@ -587,6 +588,86 @@ class BaiyaFirestoreRepository {
     }).toList();
   }
 
+  /// Looks up a single work order by its unique `order.id`.
+  /// Falls back to matching by `doorNumber` only if an order ID was not passed.
+  WorkOrderModel? getOrderById(
+    String idOrDoor, {
+    String? apartmentId,
+  }) {
+    final clean = idOrDoor.trim();
+    if (clean.isEmpty) return null;
+    for (final o in _workOrders) {
+      if (o.id == clean) return o;
+    }
+    final doorOrders = getOrdersForDoor(clean, apartmentId: apartmentId);
+    if (doorOrders.isEmpty) return null;
+    return doorOrders.firstWhere(
+      (o) =>
+          o.status == 'new' ||
+          o.status == 'in_progress' ||
+          o.status == 'paused',
+      orElse: () => doorOrders.first,
+    );
+  }
+
+  /// Translates `order.originalText` into [targetLanguage] (e.g. Baiya's preferred language)
+  /// without adding any extra prefix or metadata, and caches it on the WorkOrder in Firestore.
+  Future<String> getTranslatedTextForOrder(
+    WorkOrderModel order,
+    String targetLanguage,
+  ) async {
+    final cleanTarget = targetLanguage.trim().isEmpty ? 'Hindi' : targetLanguage.trim();
+
+    if (order.originalLanguage.trim().toLowerCase() ==
+        cleanTarget.toLowerCase()) {
+      return order.originalText;
+    }
+
+    // If already translated into this target language and different from original text, return it
+    if (order.targetLanguage.trim().toLowerCase() ==
+            cleanTarget.toLowerCase() &&
+        order.translatedText.trim().isNotEmpty &&
+        order.translatedText.trim() != order.originalText.trim()) {
+      return order.translatedText;
+    }
+
+    final translated = await TranslationService().translateText(
+      text: order.originalText,
+      sourceLanguage: order.originalLanguage,
+      targetLanguage: cleanTarget,
+    );
+
+    if (translated.trim().isNotEmpty &&
+        (translated != order.translatedText ||
+            order.targetLanguage.toLowerCase() != cleanTarget.toLowerCase())) {
+      WorkOrderModel? updatedOrder;
+      _workOrders = _workOrders.map((o) {
+        if (o.id == order.id) {
+          updatedOrder = o.copyWith(
+            translatedText: translated,
+            targetLanguage: cleanTarget,
+          );
+          return updatedOrder!;
+        }
+        return o;
+      }).toList();
+      _ordersCtrl.add(_workOrders);
+
+      if (updatedOrder != null) {
+        try {
+          await _db
+              .collection('work_orders')
+              .doc(order.id)
+              .set(updatedOrder!.toMap(), SetOptions(merge: true));
+        } catch (e) {
+          debugPrint('Translation persist notice: $e');
+        }
+      }
+    }
+
+    return translated;
+  }
+
   Future<void> _recalculateDoorStatus(
     String doorNumber, {
     String? apartmentId,
@@ -874,6 +955,27 @@ class BaiyaFirestoreRepository {
     final cleanText = text.trim();
     final formattedTime = DateFormat('MMM d, h:mm a').format(now);
 
+    // Find the preferred language of the Baiya assigned to this apartment (defaults to Hindi)
+    final apartmentBaiyas = _accounts
+        .where((a) => a.role == 'baiya' && a.apartmentId == apartmentId)
+        .toList();
+    final defaultTargetLang = apartmentBaiyas.isNotEmpty
+        ? apartmentBaiyas.first.preferredLanguage
+        : 'Hindi';
+
+    // Ensure owner text is in native script (e.g. Tamil script தமிழ்) if owner language is Tamil
+    final nativeOriginalText = await TranslationService().ensureNativeScript(
+      recognizedText: cleanText,
+      language: originalLanguage,
+    );
+
+    // Translate ONLY the owner's spoken words into Baiya's language (no extra prefix)
+    final translatedForBaiya = await TranslationService().translateText(
+      text: nativeOriginalText,
+      sourceLanguage: originalLanguage,
+      targetLanguage: defaultTargetLang,
+    );
+
     final newOrder = WorkOrderModel(
       id: docId,
       requestId: 'REQ-$reqNum',
@@ -884,10 +986,10 @@ class BaiyaFirestoreRepository {
       doorNumber: doorNumber,
       ownerId: ownerId,
       ownerName: ownerName,
-      originalText: cleanText,
+      originalText: nativeOriginalText,
       originalLanguage: originalLanguage,
-      translatedText: cleanText,
-      targetLanguage: 'Hindi',
+      translatedText: translatedForBaiya,
+      targetLanguage: defaultTargetLang,
       status: 'new',
       isUrgent: isUrgent,
       hasVoiceRecording: hasVoiceRecording,

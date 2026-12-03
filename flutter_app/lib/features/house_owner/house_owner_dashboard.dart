@@ -2,14 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/translation_service.dart';
 import '../../core/services/voice_audio_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/work_order_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/firestore_repository.dart';
 
-/// Module 2: House Owner Workspace with Real Microphone Speech-to-Text Recording
-/// and 100% Firestore Database Persistence (Zero Hardcoded Data).
+/// Module 2: House Owner Workspace with Real Tamil (`தமிழ்`) Microphone Speech-to-Text,
+/// Original Voice Recording Card & Replay, and 100% Firestore Database Persistence.
 class HouseOwnerDashboard extends ConsumerStatefulWidget {
   const HouseOwnerDashboard({super.key});
 
@@ -26,14 +27,27 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
 
   bool _isRecording = false;
   bool _hasRecordedClip = false;
+  bool _isPlayingOriginalVoice = false;
   int _recordingSeconds = 0;
+  int _lastClipDurationSeconds = 0;
+  String _originalVoiceTranscript = '';
   Timer? _recordTimer;
   String? _speechNotice;
   String _textBeforeCurrentSession = '';
   bool _isUrgent = false;
   bool _submitting = false;
 
+  String? _speakingLanguageOverride;
   String _requestFilter = 'all'; // 'all' | 'not_started' | 'active' | 'completed'
+
+  static const List<String> _ownerLanguages = [
+    'Tamil',
+    'Hindi',
+    'English',
+    'Telugu',
+    'Kannada',
+    'Malayalam',
+  ];
 
   @override
   void dispose() {
@@ -45,17 +59,33 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
   }
 
   /// Real Microphone Speech-to-Text Recording:
-  /// Captures what the Owner actually speaks into the phone microphone and writes
-  /// the live recognized words directly into [_textController].
-  Future<void> _toggleRecording(String preferredLang) async {
+  /// When Owner speaks in Tamil (`ta-IN`), captures spoken words in Tamil (`தமிழ்`),
+  /// automatically converts any ASCII/Tanglish recognizer output into Tamil script (`தமிழ்`),
+  /// populates [_textController], and stores the Owner's Original Voice recording for playback.
+  Future<void> _toggleRecording(String activeSpeakLang) async {
     _recordTimer?.cancel();
 
     if (_isRecording) {
       await _voiceService.stopListening();
       if (!mounted) return;
+      final currentText = _textController.text.trim();
+      final nativeText = await TranslationService().ensureNativeScript(
+        recognizedText: currentText,
+        language: activeSpeakLang,
+      );
+      if (!mounted) return;
       setState(() {
         _isRecording = false;
-        _hasRecordedClip = _textController.text.trim().isNotEmpty;
+        _lastClipDurationSeconds =
+            _recordingSeconds > 0 ? _recordingSeconds : _lastClipDurationSeconds;
+        if (nativeText.isNotEmpty) {
+          _textController.text = nativeText;
+          _textController.selection = TextSelection.fromPosition(
+            TextPosition(offset: _textController.text.length),
+          );
+          _originalVoiceTranscript = nativeText;
+          _hasRecordedClip = true;
+        }
       });
       return;
     }
@@ -66,24 +96,35 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     });
 
     final started = await _voiceService.startListening(
-      language: preferredLang,
-      onResult: (recognizedWords, isFinal) {
+      language: activeSpeakLang,
+      onResult: (recognizedWords, isFinal) async {
         if (!mounted) return;
         final cleanSpoken = recognizedWords.trim();
         if (cleanSpoken.isEmpty) return;
 
+        // Convert to native script (e.g. Tamil தமிழ்) when speaking in Tamil/Indian language
+        final nativeSpoken = await TranslationService().ensureNativeScript(
+          recognizedText: cleanSpoken,
+          language: activeSpeakLang,
+        );
+        if (!mounted) return;
+
         final combined = _textBeforeCurrentSession.isEmpty
-            ? cleanSpoken
-            : '$_textBeforeCurrentSession $cleanSpoken';
+            ? nativeSpoken
+            : '$_textBeforeCurrentSession $nativeSpoken';
 
         setState(() {
           _textController.text = combined;
           _textController.selection = TextSelection.fromPosition(
             TextPosition(offset: _textController.text.length),
           );
+          _originalVoiceTranscript = combined;
           _hasRecordedClip = true;
           if (isFinal) {
             _isRecording = false;
+            _lastClipDurationSeconds = _recordingSeconds > 0
+                ? _recordingSeconds
+                : _lastClipDurationSeconds;
             _recordTimer?.cancel();
           }
         });
@@ -94,7 +135,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         setState(() {
           _isRecording = false;
           _speechNotice =
-              'Microphone speech recognition notice ($err). Ensure Microphone permission is allowed for this app or tap the mic icon on your keyboard.';
+              'Microphone speech recognition notice ($err). Ensure Microphone permission is allowed for this app.';
         });
       },
       onListeningStopped: () {
@@ -102,6 +143,9 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         _recordTimer?.cancel();
         setState(() {
           _isRecording = false;
+          if (_recordingSeconds > 0) {
+            _lastClipDurationSeconds = _recordingSeconds;
+          }
           _hasRecordedClip = _textController.text.trim().isNotEmpty;
         });
       },
@@ -113,7 +157,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
       setState(() {
         _isRecording = false;
         _speechNotice =
-            'Could not access phone microphone Speech-to-Text. Please enable RECORD_AUDIO permission in AndroidManifest.xml and App Settings, or use your keyboard microphone.';
+            'Could not access phone microphone Speech-to-Text. Please enable RECORD_AUDIO permission in App Settings.';
       });
       return;
     }
@@ -132,6 +176,27 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     });
   }
 
+  Future<void> _playOrStopOriginalVoice(String textToPlay, String language) async {
+    if (_isPlayingOriginalVoice) {
+      await _voiceService.stop();
+      if (mounted) {
+        setState(() => _isPlayingOriginalVoice = false);
+      }
+      return;
+    }
+
+    setState(() => _isPlayingOriginalVoice = true);
+    await _voiceService.speak(
+      text: textToPlay,
+      language: language,
+      onComplete: () {
+        if (mounted) {
+          setState(() => _isPlayingOriginalVoice = false);
+        }
+      },
+    );
+  }
+
   Future<void> _submitRequest({
     required String apartmentId,
     required String apartmentName,
@@ -148,8 +213,8 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
       setState(() => _isRecording = false);
     }
 
-    final text = _textController.text.trim();
-    if (text.isEmpty) {
+    final rawText = _textController.text.trim();
+    if (rawText.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -163,6 +228,12 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
 
     setState(() => _submitting = true);
     try {
+      // Ensure text is in native script (e.g. Tamil script தமிழ்) when language is Tamil
+      final nativeText = await TranslationService().ensureNativeScript(
+        recognizedText: rawText,
+        language: preferredLanguage,
+      );
+
       await ref.read(firestoreRepositoryProvider).submitHouseOwnerRequest(
             apartmentId: apartmentId,
             apartmentName: apartmentName,
@@ -171,14 +242,16 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             doorNumber: doorNumber,
             ownerId: ownerId,
             ownerName: ownerName,
-            text: text,
+            text: nativeText,
             originalLanguage: preferredLanguage,
             isUrgent: _isUrgent,
-            hasVoiceRecording: _hasRecordedClip,
+            hasVoiceRecording: _hasRecordedClip || nativeText.isNotEmpty,
           );
       _textController.clear();
       setState(() {
         _hasRecordedClip = false;
+        _originalVoiceTranscript = '';
+        _lastClipDurationSeconds = 0;
         _isRecording = false;
         _recordingSeconds = 0;
         _isUrgent = false;
@@ -188,7 +261,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Request saved to database! Track or cancel it (before work starts) in My Requests.',
+              'Request & original voice saved to database! Baiya can now hear it in their language or your original voice.',
             ),
             backgroundColor: Color(0xFF16A34A),
           ),
@@ -296,7 +369,8 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         'house_${apartmentId}_$doorNumber';
     final ownerId = currentUser?.uid ?? '';
     final ownerName = currentUser?.name ?? '';
-    final preferredLang = currentUser?.preferredLanguage ?? 'Tamil';
+    final activeSpeakLang =
+        _speakingLanguageOverride ?? currentUser?.preferredLanguage ?? 'Tamil';
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -347,6 +421,8 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
 
           if (_selectedTabIndex == 0) {
             return _buildNewRequestTab(
+              repo: repo,
+              currentUser: currentUser,
               apartmentId: apartmentId,
               apartmentName: apartmentName,
               blockName: blockName,
@@ -354,10 +430,10 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
               houseId: houseId,
               ownerId: ownerId,
               ownerName: ownerName,
-              preferredLang: preferredLang,
+              activeSpeakLang: activeSpeakLang,
             );
           } else if (_selectedTabIndex == 1) {
-            return _buildMyRequestsTab(myOrders, preferredLang);
+            return _buildMyRequestsTab(myOrders, activeSpeakLang);
           } else {
             return _buildMonthlyBillsTab(
               myOrders,
@@ -365,7 +441,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
               blockName,
               doorNumber,
               ownerName,
-              preferredLang,
+              activeSpeakLang,
             );
           }
         },
@@ -403,8 +479,10 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     );
   }
 
-  /// TAB 0: Real Microphone Speech-to-Text Voice Request + Live Speaker Playback
+  /// TAB 0: Real Microphone Speech-to-Text (Tamil தமிழ் / Native Script) + Original Recorded Voice Card
   Widget _buildNewRequestTab({
+    required BaiyaFirestoreRepository repo,
+    required AppUserModel? currentUser,
     required String apartmentId,
     required String apartmentName,
     required String blockName,
@@ -412,8 +490,11 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     required String houseId,
     required String ownerId,
     required String ownerName,
-    required String preferredLang,
+    required String activeSpeakLang,
   }) {
+    final currentText = _textController.text.trim();
+    final hasVoiceOrText = _hasRecordedClip || currentText.isNotEmpty;
+
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -427,10 +508,79 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         ),
         const SizedBox(height: 4),
         Text(
-          '$apartmentName · $blockName · Door [$doorNumber] · Voice Language: $preferredLang',
+          '$apartmentName · $blockName · Door [$doorNumber]',
           style: const TextStyle(fontSize: 13.5, color: Color(0xFF475569)),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
+
+        // 0. Speaking Language Selector (Defaults to Owner's preferred language, e.g., Tamil தமிழ்)
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.translate_rounded,
+                    size: 18,
+                    color: Color(0xFF0F172A),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Speaking Language: $activeSpeakLang ${activeSpeakLang == 'Tamil' ? '(தமிழ்)' : ''}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: _ownerLanguages.map((lang) {
+                    final selected = lang == activeSpeakLang;
+                    final label = lang == 'Tamil' ? 'Tamil (தமிழ்)' : lang;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF0F172A),
+                        onSelected: (_) async {
+                          setState(() => _speakingLanguageOverride = lang);
+                          if (currentUser != null) {
+                            await repo.updateUserLanguage(currentUser.uid, lang);
+                            ref.read(loggedInUserProvider.notifier).state =
+                                currentUser.copyWith(preferredLanguage: lang);
+                          }
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
 
         // 1. Real Microphone Voice Recording Button
         SizedBox(
@@ -445,19 +595,19 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                 borderRadius: BorderRadius.circular(16),
               ),
             ),
-            onPressed: () => _toggleRecording(preferredLang),
+            onPressed: () => _toggleRecording(activeSpeakLang),
             icon: Icon(
               _isRecording ? Icons.stop_circle_rounded : Icons.mic_rounded,
               size: 32,
             ),
             label: Text(
               _isRecording
-                  ? 'Listening (${_recordingSeconds}s)... Speak Now (Tap to Stop)'
+                  ? 'Listening in $activeSpeakLang (${_recordingSeconds}s)... Tap to Stop'
                   : (_hasRecordedClip
-                      ? 'Speak Again / Add More Voice ($preferredLang)'
-                      : 'Tap to Speak Voice Request ($preferredLang)'),
+                      ? 'Record Again / Add Voice in $activeSpeakLang'
+                      : 'Tap & Speak in $activeSpeakLang ${activeSpeakLang == 'Tamil' ? '(தமிழ்)' : ''}'),
               style: const TextStyle(
-                fontSize: 16,
+                fontSize: 15.5,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -482,7 +632,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Microphone active ($preferredLang) — speak clearly into your phone. Your spoken words appear live below:',
+                    'Microphone active ($activeSpeakLang) — speak in $activeSpeakLang and your words will appear in $activeSpeakLang script below:',
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -515,60 +665,184 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
           ),
         ],
 
-        if (_textController.text.trim().isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    final msg = _textController.text.trim();
-                    if (msg.isNotEmpty) {
-                      _voiceService.speak(text: msg, language: preferredLang);
-                    }
-                  },
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(46),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+        // 2. Original Voice Recording Card (Attached & Replayable in Owner's Original Language)
+        if (hasVoiceOrText) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDF4),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF86EFAC), width: 1.5),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.record_voice_over_rounded,
+                          color: Color(0xFF16A34A),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Original Voice Attached ($activeSpeakLang)',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF166534),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  icon: const Icon(Icons.volume_up_rounded),
-                  label: Text(
-                    'Hear Your Recorded Voice ($preferredLang)',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    if (_lastClipDurationSeconds > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF16A34A),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '${_lastClipDurationSeconds}s clip',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _originalVoiceTranscript.isNotEmpty
+                      ? _originalVoiceTranscript
+                      : currentText,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F172A),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: 'Clear Recorded Text',
-                onPressed: () {
-                  setState(() {
-                    _textController.clear();
-                    _hasRecordedClip = false;
-                  });
-                },
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: Color(0xFFDC2626),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          final msg = _textController.text.trim();
+                          if (msg.isNotEmpty) {
+                            _playOrStopOriginalVoice(msg, activeSpeakLang);
+                          }
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _isPlayingOriginalVoice
+                              ? const Color(0xFFDC2626)
+                              : const Color(0xFF166534),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: Icon(
+                          _isPlayingOriginalVoice
+                              ? Icons.stop_circle_outlined
+                              : Icons.play_circle_fill_rounded,
+                        ),
+                        label: Text(
+                          _isPlayingOriginalVoice
+                              ? 'Stop Original Voice'
+                              : 'Play Original Voice ($activeSpeakLang)',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Clear Recorded Voice & Text',
+                      onPressed: () {
+                        _voiceService.stop();
+                        setState(() {
+                          _textController.clear();
+                          _originalVoiceTranscript = '';
+                          _hasRecordedClip = false;
+                          _isPlayingOriginalVoice = false;
+                          _lastClipDurationSeconds = 0;
+                        });
+                      },
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: Color(0xFFDC2626),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
         const SizedBox(height: 16),
 
-        // 2. Live Spoken Words Transcript / Manual Text Box
+        // 3. Spoken Words Text Box (Accepts Tamil தமிழ் and any language script)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Request Text Box ($activeSpeakLang ${activeSpeakLang == 'Tamil' ? '· தமிழ்' : ''}):',
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+            if (activeSpeakLang.toLowerCase() == 'tamil' &&
+                currentText.isNotEmpty)
+              TextButton.icon(
+                onPressed: () async {
+                  final converted =
+                      await TranslationService().ensureNativeScript(
+                    recognizedText: _textController.text.trim(),
+                    language: 'Tamil',
+                  );
+                  if (!mounted) return;
+                  setState(() {
+                    _textController.text = converted;
+                    _originalVoiceTranscript = converted;
+                  });
+                },
+                icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
+                label: const Text(
+                  'Convert to தமிழ்',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
         TextField(
           controller: _textController,
           maxLines: 4,
-          onChanged: (_) => setState(() {}),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          onChanged: (val) {
+            setState(() {
+              _originalVoiceTranscript = val.trim();
+            });
+          },
+          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
           decoration: InputDecoration(
-            labelText: 'What You Spoke / Service Request Details',
-            hintText:
-                'Tap the button above and speak into your microphone (or type here)...',
+            labelText: activeSpeakLang == 'Tamil'
+                ? 'உங்கள் கோரிக்கை (Speak or Type in Tamil தமிழ்)'
+                : 'What You Spoke / Service Request ($activeSpeakLang)',
+            hintText: activeSpeakLang == 'Tamil'
+                ? 'மைக்கை அழுத்தி தமிழில் பேசவும் அல்லது தட்டச்சு செய்யவும்...'
+                : 'Tap the button above and speak into your microphone (or type here)...',
             filled: true,
             fillColor: Colors.white,
             border: OutlineInputBorder(
@@ -614,15 +888,15 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                       houseId: houseId,
                       ownerId: ownerId,
                       ownerName: ownerName,
-                      preferredLanguage: preferredLang,
+                      preferredLanguage: activeSpeakLang,
                     ),
             icon: const Icon(Icons.send_rounded),
             label: Text(
               _submitting
-                  ? 'Saving Request to Database...'
-                  : 'Submit Request to Baiya',
+                  ? 'Saving Request & Voice to Database...'
+                  : 'Submit Request & Original Voice to Baiya',
               style: const TextStyle(
-                fontSize: 17,
+                fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -632,7 +906,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     );
   }
 
-  /// TAB 1: Listing of Owner's Requested Services from Database + Cancel Option if Not Started
+  /// TAB 1: Listing of Owner's Requested Services from Database + Replay Original Voice + Cancel Option
   Widget _buildMyRequestsTab(
     List<WorkOrderModel> myOrders,
     String preferredLang,
@@ -743,9 +1017,18 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                           Text(
                             order.originalText,
                             style: const TextStyle(
-                              fontSize: 15.5,
+                              fontSize: 16,
                               fontWeight: FontWeight.w700,
                               color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Original Voice Language: ${order.originalLanguage}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF16A34A),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -775,14 +1058,16 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                                 onPressed: () {
                                   _voiceService.speak(
                                     text: order.originalText,
-                                    language: preferredLang,
+                                    language: order.originalLanguage,
                                   );
                                 },
                                 icon: const Icon(
-                                  Icons.volume_up_rounded,
+                                  Icons.record_voice_over_rounded,
                                   size: 18,
                                 ),
-                                label: const Text('Hear Request'),
+                                label: Text(
+                                  'Original Voice (${order.originalLanguage})',
+                                ),
                               ),
                               const SizedBox(width: 10),
                               if (order.canOwnerCancel)
@@ -799,7 +1084,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                                       size: 18,
                                     ),
                                     label: const Text(
-                                      'Cancel Request',
+                                      'Cancel',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                       ),

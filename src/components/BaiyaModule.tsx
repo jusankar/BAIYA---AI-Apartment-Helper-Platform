@@ -25,7 +25,12 @@ import {
   UserCheck,
   Loader2,
   Flag,
+  Download,
 } from 'lucide-react';
+import {
+  downloadMonthlyReportPdf,
+  limitReportDescription,
+} from '../utils/pdfReportGenerator';
 
 interface BaiyaModuleProps {
   currentUser: AppUser;
@@ -1010,9 +1015,61 @@ export const BaiyaModule: React.FC<BaiyaModuleProps> = ({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-5">
-            <h3 className="text-base font-bold text-slate-900 mb-4">
-              Completed Work Order History
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h3 className="text-base font-bold text-slate-900">
+                Completed Work Order History (Work description max 45 chars)
+              </h3>
+              <button
+                onClick={() => {
+                  const completedOrders = workOrders.filter(
+                    (wo) => wo.status === 'completed'
+                  );
+                  const totalEarned = completedOrders.reduce(
+                    (s, wo) =>
+                      s +
+                      (wo.finalPricing?.baiyaPayment ??
+                        wo.estimatedPricing?.baiyaPayment ??
+                        0),
+                    0
+                  );
+                  downloadMonthlyReportPdf({
+                    fileNamePrefix: `Baiya_Income_${currentUser.name}`,
+                    reportTitle: 'Baiya Monthly Income Report',
+                    subtitle: `${currentUser.name} - ${currentApartment?.name || 'Apartment'}`,
+                    filterSummary: 'Completed Jobs',
+                    summaryItems: [
+                      {
+                        label: 'Completed Jobs',
+                        value: `${completedOrders.length}`,
+                      },
+                      { label: 'Total Income', value: `Rs.${totalEarned}` },
+                    ],
+                    rows: completedOrders.map((wo) => {
+                      const pay =
+                        wo.finalPricing?.baiyaPayment ??
+                        wo.estimatedPricing?.baiyaPayment ??
+                        0;
+                      return {
+                        code: wo.requestId,
+                        partyOrDoor: `Door [${wo.doorNumber}] (${wo.ownerName || 'Owner'})`,
+                        description: limitReportDescription(
+                          wo.translatedText || wo.originalText,
+                          45
+                        ),
+                        date: wo.createdAt
+                          ? new Date(wo.createdAt).toLocaleDateString()
+                          : 'Current',
+                        amountText: `+Rs.${pay}`,
+                      };
+                    }),
+                  });
+                }}
+                className="min-h-[40px] px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download PDF</span>
+              </button>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
@@ -1020,7 +1077,7 @@ export const BaiyaModule: React.FC<BaiyaModuleProps> = ({
                     <th className="py-2.5 pr-4">Request ID</th>
                     <th className="py-2.5 pr-4">House</th>
                     <th className="py-2.5 pr-4">Work Type</th>
-                    <th className="py-2.5 pr-4">Translated Instruction</th>
+                    <th className="py-2.5 pr-4">Work Description (Max 45 Chars)</th>
                     <th className="py-2.5 pr-4 text-right">Baiya Earnings</th>
                     <th className="py-2.5 text-right">Status</th>
                   </tr>
@@ -1040,7 +1097,10 @@ export const BaiyaModule: React.FC<BaiyaModuleProps> = ({
                           {wo.aiAssessment?.work_type_label || 'Helper Task'}
                         </td>
                         <td className="py-3 pr-4 text-xs text-slate-600 max-w-xs truncate">
-                          {wo.translatedText || wo.originalText}
+                          {limitReportDescription(
+                            wo.translatedText || wo.originalText,
+                            45
+                          )}
                         </td>
                         <td className="py-3 pr-4 text-right font-mono font-bold tabular-nums text-emerald-700">
                           ₹{wo.finalPricing?.baiyaPayment ?? wo.estimatedPricing?.baiyaPayment ?? 0}

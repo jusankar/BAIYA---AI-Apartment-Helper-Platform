@@ -19,7 +19,12 @@ import {
   CheckCircle2,
   Home,
   Volume2,
+  Download,
 } from 'lucide-react';
+import {
+  downloadMonthlyReportPdf,
+  limitReportDescription,
+} from '../utils/pdfReportGenerator';
 
 interface HouseOwnerModuleProps {
   currentUser: AppUser;
@@ -665,13 +670,69 @@ export const HouseOwnerModule: React.FC<HouseOwnerModuleProps> = ({
       {/* VIEW 4: HOUSE OWNER BILLING SUMMARY (Section 9.5) */}
       {activeView === 'billing' && (
         <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 space-y-6">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-900">
-              Monthly Service Billing · House [{currentHouse?.doorNumber}]
-            </h2>
-            <p className="text-sm text-slate-600 mt-1">
-              Includes only Baiya service payments and platform fees. Out-of-pocket store or utility bill amounts are excluded.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900">
+                Monthly Service Billing · House [{currentHouse?.doorNumber}]
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                Includes only Baiya service payments and platform fees. Work descriptions limited to 45 characters.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                const completedMine = myOrders.filter(
+                  (o) => o.status === 'completed'
+                );
+                const serviceSum = completedMine.reduce(
+                  (s, o) =>
+                    s +
+                    (o.finalPricing?.baiyaPayment ??
+                      o.estimatedPricing?.baiyaPayment ??
+                      40),
+                  0
+                );
+                const feeSum = completedMine.reduce(
+                  (s, o) =>
+                    s +
+                    (o.finalPricing?.platformFee ??
+                      o.estimatedPricing?.platformFee ??
+                      5),
+                  0
+                );
+                downloadMonthlyReportPdf({
+                  fileNamePrefix: `Owner_Expense_${currentHouse?.doorNumber || 'Door'}`,
+                  reportTitle: 'Owner Monthly Expense Report',
+                  subtitle: `House [${currentHouse?.doorNumber}] - ${currentUser.name}`,
+                  filterSummary: 'All Completed Services',
+                  summaryItems: [
+                    { label: 'Jobs', value: `${completedMine.length}` },
+                    { label: 'Service', value: `Rs.${serviceSum}` },
+                    { label: 'Platform Fee', value: `Rs.${feeSum}` },
+                    { label: 'Total Expense', value: `Rs.${serviceSum + feeSum}` },
+                  ],
+                  rows: completedMine.map((o) => {
+                    const total =
+                      o.finalPricing?.totalHouseOwnerPayment ??
+                      o.estimatedPricing?.totalHouseOwnerPayment ??
+                      45;
+                    return {
+                      code: o.requestId,
+                      partyOrDoor: o.assignedBaiyaName || 'Baiya Helper',
+                      description: limitReportDescription(o.originalText, 45),
+                      date: o.createdAt
+                        ? new Date(o.createdAt).toLocaleDateString()
+                        : 'Current',
+                      amountText: `Rs.${total}`,
+                    };
+                  }),
+                });
+              }}
+              className="min-h-[42px] px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download PDF</span>
+            </button>
           </div>
 
           {myBills.length === 0 ? (

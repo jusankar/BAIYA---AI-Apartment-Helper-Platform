@@ -854,8 +854,111 @@ class BaiyaFirestoreRepository {
           .collection('work_orders')
           .doc(orderId)
           .set(updatedOrder!.toMap(), SetOptions(merge: true));
+      await _syncCompletedOrderBillingAndSettlement(updatedOrder!);
     }
     await _recalculateDoorStatus(doorNumber, apartmentId: resolvedAptId);
+  }
+
+  /// Automatically syncs completed work order earnings and expenses into
+  /// Firestore `baiya_settlements` and `owner_bills` collections.
+  Future<void> _syncCompletedOrderBillingAndSettlement(
+    WorkOrderModel completedOrder,
+  ) async {
+    try {
+      final monthKey = DateFormat('yyyy-MM').format(DateTime.now());
+      final baiyaId = completedOrder.assignedBaiyaId ?? 'unassigned';
+      final settlementId = 'settle_${baiyaId}_$monthKey';
+      final servicePay = completedOrder.finalPay ?? completedOrder.estimatedPay;
+
+      final baiyaOrders = _workOrders.where((o) {
+        return o.status == 'completed' &&
+            (o.assignedBaiyaId == baiyaId ||
+                o.apartmentId == completedOrder.apartmentId);
+      }).toList();
+      final totalBaiyaEarned = baiyaOrders.fold<int>(
+        0,
+        (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
+      );
+      final totalPlatformFees = baiyaOrders.fold<int>(
+        0,
+        (sum, o) => sum + o.platformFee,
+      );
+
+      await _db.collection('baiya_settlements').doc(settlementId).set({
+        'id': settlementId,
+        'baiyaId': baiyaId,
+        'baiyaName': completedOrder.assignedBaiyaName ?? 'Baiya',
+        'apartmentId': completedOrder.apartmentId,
+        'apartmentName': completedOrder.apartmentName,
+        'month': monthKey,
+        'totalJobsCompleted': baiyaOrders.length,
+        'totalEarnings': totalBaiyaEarned,
+        'platformFeeDeducted': 0,
+        'netPayable': totalBaiyaEarned,
+        'platformFeeGenerated': totalPlatformFees,
+        'lastOrderAmount': servicePay,
+        'paymentStatus': 'pending',
+        'updatedAt': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+
+      final ownerKey = completedOrder.ownerId.isNotEmpty
+          ? completedOrder.ownerId
+          : '${completedOrder.apartmentId}_${completedOrder.doorNumber}';
+      final billId = 'bill_${ownerKey}_$monthKey';
+      final ownerOrders = _workOrders.where((o) {
+        return o.status == 'completed' &&
+            (o.ownerId == completedOrder.ownerId ||
+                (o.apartmentId == completedOrder.apartmentId &&
+                    o.doorNumber.toUpperCase() ==
+                        completedOrder.doorNumber.toUpperCase()));
+      }).toList();
+      final ownerServiceCharges = ownerOrders.fold<int>(
+        0,
+        (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
+      );
+      final ownerPlatformFees = ownerOrders.fold<int>(
+        0,
+        (sum, o) => sum + o.platformFee,
+      );
+
+      await _db.collection('owner_bills').doc(billId).set({
+        'id': billId,
+        'ownerId': completedOrder.ownerId,
+        'ownerName': completedOrder.ownerName,
+        'apartmentId': completedOrder.apartmentId,
+        'apartmentName': completedOrder.apartmentName,
+        'doorNumber': completedOrder.doorNumber,
+        'month': monthKey,
+        'totalJobs': ownerOrders.length,
+        'serviceCharges': ownerServiceCharges,
+        'platformFees': ownerPlatformFees,
+        'totalBillAmount': ownerServiceCharges + ownerPlatformFees,
+        'outstandingAmount': ownerServiceCharges + ownerPlatformFees,
+        'paymentStatus': 'pending',
+        'updatedAt': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('Billing/settlement Firestore sync notice: $e');
+    }
+  }
+
+  /// Syncs monthly settlement or billing summary to Firestore when generating a PDF report.
+  Future<void> syncMonthlyReportToFirestore({
+    required String collectionName,
+    required String docId,
+    required Map<String, dynamic> payload,
+  }) async {
+    try {
+      await _db.collection(collectionName).doc(docId).set(
+        {
+          ...payload,
+          'updatedAt': DateTime.now().toIso8601String(),
+        },
+        SetOptions(merge: true),
+      );
+    } catch (e) {
+      debugPrint('Report Firestore sync notice: $e');
+    }
   }
 
   Future<void> rejectWorkOrderForOtherBaiya({

@@ -26,6 +26,10 @@ import {
   Edit3,
   Power,
 } from 'lucide-react';
+import {
+  downloadMonthlyReportPdf,
+  limitReportDescription,
+} from '../utils/pdfReportGenerator';
 
 interface AdminModuleProps {
   apartments: Apartment[];
@@ -1444,11 +1448,73 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
                 <span>Export Excel (CSV)</span>
               </button>
               <button
-                onClick={() => window.print()}
-                className="min-h-[42px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+                onClick={() => {
+                  const filteredOrders = workOrders.filter(
+                    (o) =>
+                      reportAptFilter === 'all' || o.apartmentId === reportAptFilter
+                  );
+                  const totalBaiya = filteredOrders.reduce(
+                    (s, o) =>
+                      s +
+                      (o.finalPricing?.baiyaPayment ??
+                        o.estimatedPricing?.baiyaPayment ??
+                        0),
+                    0
+                  );
+                  const totalFee = filteredOrders.reduce(
+                    (s, o) =>
+                      s +
+                      (o.finalPricing?.platformFee ??
+                        o.estimatedPricing?.platformFee ??
+                        5),
+                    0
+                  );
+                  downloadMonthlyReportPdf({
+                    fileNamePrefix: `Admin_Report_${reportType}`,
+                    reportTitle: `Admin Financial Report (${reportType.replace('_', ' ').toUpperCase()})`,
+                    subtitle:
+                      reportAptFilter === 'all'
+                        ? 'All Apartments'
+                        : apartments.find((a) => a.id === reportAptFilter)?.name ||
+                          'Apartment',
+                    filterSummary: `Type: ${reportType}`,
+                    summaryItems: [
+                      { label: 'Orders', value: `${filteredOrders.length}` },
+                      { label: 'Baiya Income', value: `Rs.${totalBaiya}` },
+                      { label: 'Platform Fee', value: `Rs.${totalFee}` },
+                      {
+                        label: 'Owner Total',
+                        value: `Rs.${totalBaiya + totalFee}`,
+                      },
+                    ],
+                    rows: filteredOrders.map((o) => {
+                      const pay =
+                        o.finalPricing?.baiyaPayment ??
+                        o.estimatedPricing?.baiyaPayment ??
+                        0;
+                      const fee =
+                        o.finalPricing?.platformFee ??
+                        o.estimatedPricing?.platformFee ??
+                        5;
+                      return {
+                        code: o.requestId,
+                        partyOrDoor: `${o.apartmentName} [${o.doorNumber}]`,
+                        description: limitReportDescription(
+                          o.translatedText || o.originalText,
+                          45
+                        ),
+                        date: o.createdAt
+                          ? new Date(o.createdAt).toLocaleDateString()
+                          : 'Current',
+                        amountText: `Rs.${pay} (+Rs.${fee})`,
+                      };
+                    }),
+                  });
+                }}
+                className="min-h-[42px] px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
               >
-                <Printer className="w-4 h-4" />
-                <span>Print / Save PDF</span>
+                <Download className="w-4 h-4" />
+                <span>Download PDF Report</span>
               </button>
             </div>
           </div>
@@ -1456,28 +1522,22 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Select Report Type (10 Standard Reports)
+                Report Type
               </label>
               <select
                 value={reportType}
                 onChange={(e) => setReportType(e.target.value)}
                 className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold"
               >
-                <option value="daily_work">1. Daily Work Report</option>
-                <option value="monthly_work">2. Monthly Work Report</option>
-                <option value="apartment_wise">3. Apartment-wise Work Report</option>
-                <option value="baiya_earnings">4. Baiya-wise Earnings Report</option>
-                <option value="service_stats">5. Service-wise Work Statistics</option>
-                <option value="platform_revenue">6. Platform Revenue Report</option>
-                <option value="owner_billing">7. House Owner Billing Report</option>
-                <option value="pending_baiya">8. Pending Baiya Payments</option>
-                <option value="pending_owner">9. Pending House Owner Payments</option>
-                <option value="ai_accuracy">10. AI Pricing Accuracy Report</option>
+                <option value="monthly_work">Monthly Consolidated Report</option>
+                <option value="baiya_earnings">Baiya Monthly Income Report</option>
+                <option value="owner_billing">Owner Monthly Expense Report</option>
+                <option value="platform_revenue">Platform Fee Revenue Report</option>
               </select>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Filter by Apartment
+                Apartment Filter
               </label>
               <select
                 value={reportAptFilter}
@@ -1496,7 +1556,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
 
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
             <div className="text-xs font-bold text-slate-800 mb-3 uppercase">
-              Active Report Preview: {reportType.replace('_', ' ')}
+              Active Report Preview (Work Description Limited to 45 Chars)
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
@@ -1504,9 +1564,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-3">Request ID</th>
                     <th className="py-2 pr-3">Apartment / Door</th>
-                    <th className="py-2 pr-3">Work Type</th>
-                    <th className="py-2 pr-3">AI Confidence</th>
-                    <th className="py-2 pr-3 text-right">Estimated</th>
+                    <th className="py-2 pr-3">Work Description (Max 45 Chars)</th>
                     <th className="py-2 pr-3 text-right">Final Baiya Pay</th>
                     <th className="py-2 text-right">Platform Fee</th>
                   </tr>
@@ -1523,14 +1581,11 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
                         <td className="py-2.5 pr-3 font-semibold">
                           {o.apartmentName} · [{o.doorNumber}]
                         </td>
-                        <td className="py-2.5 pr-3">
-                          {o.aiAssessment?.work_type_label || 'Helper Task'}
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono">
-                          {Math.round((o.aiAssessment?.confidence ?? 0.92) * 100)}%
-                        </td>
-                        <td className="py-2.5 pr-3 text-right font-mono tabular-nums">
-                          ₹{o.estimatedPricing?.baiyaPayment ?? 0}
+                        <td className="py-2.5 pr-3 text-slate-700 font-medium">
+                          {limitReportDescription(
+                            o.translatedText || o.originalText,
+                            45
+                          )}
                         </td>
                         <td className="py-2.5 pr-3 text-right font-mono tabular-nums font-bold text-emerald-700">
                           ₹{o.finalPricing?.baiyaPayment ?? o.estimatedPricing?.baiyaPayment ?? 0}

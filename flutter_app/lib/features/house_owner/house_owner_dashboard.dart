@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/pdf_report_service.dart';
 import '../../core/services/translation_service.dart';
 import '../../core/services/voice_audio_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -1208,88 +1209,138 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Month Filter Bar
+        // Simple Compact Filter Row + Download PDF Button
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           margin: const EdgeInsets.only(bottom: 14),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.assessment_rounded,
-                        color: Color(0xFF0F172A),
-                        size: 20,
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Owner Monthly Expense Report',
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
+              const Icon(
+                Icons.calendar_month_rounded,
+                size: 18,
+                color: Color(0xFF475569),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _selectedMonthFilter,
+                    isDense: true,
+                    isExpanded: true,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                    items: availableMonths.map((month) {
+                      return DropdownMenuItem<String>(
+                        value: month,
+                        child: Text(
+                          month == 'ALL' ? 'Month: All Months' : 'Month: $month',
                         ),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() => _selectedMonthFilter = val);
+                      }
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () async {
+                  final repo = ref.read(firestoreRepositoryProvider);
+                  final currentUser = ref.read(loggedInUserProvider);
+                  final ownerKey = currentUser?.uid ?? '${apartmentName}_$doorNumber';
+                  final billDocId =
+                      'bill_${ownerKey}_${_selectedMonthFilter.toLowerCase()}';
+                  await repo.syncMonthlyReportToFirestore(
+                    collectionName: 'owner_bills',
+                    docId: billDocId,
+                    payload: {
+                      'id': billDocId,
+                      'ownerId': currentUser?.uid ?? '',
+                      'ownerName': ownerName,
+                      'apartmentName': apartmentName,
+                      'blockName': blockName,
+                      'doorNumber': doorNumber,
+                      'month': _selectedMonthFilter,
+                      'totalJobs': completed.length,
+                      'serviceCharges': baiyaTotal,
+                      'platformFees': platformTotal,
+                      'totalBillAmount': grandTotal,
+                      'outstandingAmount': grandTotal,
+                      'paymentStatus': 'pending',
+                    },
+                  );
+                  if (!mounted) return;
+                  await PdfReportService.generateAndDownloadPdf(
+                    context: context,
+                    fileNamePrefix: 'Owner_Expense_${doorNumber}_$_selectedMonthFilter',
+                    reportTitle: 'Owner Monthly Expense Report',
+                    subtitle: '$apartmentName - $blockName - Door [$doorNumber] ($ownerName)',
+                    filterSummary: _selectedMonthFilter == 'ALL'
+                        ? 'All Months'
+                        : 'Month: $_selectedMonthFilter',
+                    summaryItems: [
+                      PdfReportSummaryItem(
+                        label: 'Completed Jobs',
+                        value: '${completed.length}',
+                      ),
+                      PdfReportSummaryItem(
+                        label: 'Service Cost',
+                        value: 'Rs.$baiyaTotal',
+                      ),
+                      PdfReportSummaryItem(
+                        label: 'Platform Fee',
+                        value: 'Rs.$platformTotal',
+                      ),
+                      PdfReportSummaryItem(
+                        label: 'Total Expense',
+                        value: 'Rs.$grandTotal',
                       ),
                     ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0FDF4),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFF86EFAC)),
-                    ),
-                    child: Text(
-                      _selectedMonthFilter == 'ALL'
-                          ? 'All Months'
-                          : 'Month: $_selectedMonthFilter',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF166534),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: availableMonths.map((month) {
-                    final selected = _selectedMonthFilter == month;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(
-                          month == 'ALL' ? 'All Months' : '$month Month',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: selected
-                                ? Colors.white
-                                : const Color(0xFF334155),
-                          ),
+                    rows: completed.map((o) {
+                      final serviceCharge = o.finalPay ?? o.estimatedPay;
+                      final totalOrderCost = serviceCharge + o.platformFee;
+                      final rawDesc = o.originalText.isNotEmpty
+                          ? o.originalText
+                          : o.translatedText;
+                      return PdfReportRow(
+                        code: o.requestId,
+                        partyOrDoor: o.assignedBaiyaName ?? 'Baiya Helper',
+                        description: PdfReportService.limitWorkDescription(
+                          rawDesc,
+                          maxLength: 45,
                         ),
-                        selected: selected,
-                        selectedColor: const Color(0xFF0F172A),
-                        onSelected: (_) =>
-                            setState(() => _selectedMonthFilter = month),
-                      ),
-                    );
-                  }).toList(),
+                        date: o.completedAt ?? o.createdAt,
+                        amountText: 'Rs.$totalOrderCost',
+                      );
+                    }).toList(),
+                  );
+                },
+                icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                label: const Text(
+                  'Download PDF',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
@@ -1410,11 +1461,11 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         ),
         const SizedBox(height: 16),
 
-        // Itemized Expense Statement List
+        // Itemized Expense Statement List (with 45-char description limit)
         const Text(
-          'Itemized Expense Statement (Completed Services)',
+          'Itemized Expense Statement (Work description max 45 chars)',
           style: TextStyle(
-            fontSize: 15,
+            fontSize: 14.5,
             fontWeight: FontWeight.w800,
             color: Color(0xFF0F172A),
           ),
@@ -1438,6 +1489,10 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
           ...completed.map((order) {
             final serviceCharge = order.finalPay ?? order.estimatedPay;
             final totalOrderCost = serviceCharge + order.platformFee;
+            final limitedDescription = PdfReportService.limitWorkDescription(
+              order.originalText,
+              maxLength: 45,
+            );
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
@@ -1472,9 +1527,11 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    order.originalText,
+                    limitedDescription,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 14.5,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                       color: Color(0xFF0F172A),
                     ),

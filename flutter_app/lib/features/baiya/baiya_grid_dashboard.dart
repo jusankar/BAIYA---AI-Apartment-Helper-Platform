@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/pdf_report_service.dart';
 import '../../core/services/voice_audio_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/work_order_model.dart';
@@ -941,88 +942,126 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Month Filter Bar
+        // Simple Compact Filter Row + Download PDF Button
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           margin: const EdgeInsets.only(bottom: 14),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.assessment_rounded,
-                        color: Color(0xFF0F172A),
-                        size: 20,
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Baiya Monthly Income Report',
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
+              const Icon(
+                Icons.calendar_month_rounded,
+                size: 18,
+                color: Color(0xFF475569),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _selectedReportMonth,
+                    isDense: true,
+                    isExpanded: true,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                    items: availableMonths.map((m) {
+                      return DropdownMenuItem<String>(
+                        value: m,
+                        child: Text(
+                          m == 'ALL' ? 'Month: All Months' : 'Month: $m',
                         ),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() => _selectedReportMonth = val);
+                      }
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () async {
+                  final repo = ref.read(firestoreRepositoryProvider);
+                  final settlementDocId =
+                      'settle_${baiyaId.isNotEmpty ? baiyaId : 'baiya'}_${_selectedReportMonth.toLowerCase()}';
+                  await repo.syncMonthlyReportToFirestore(
+                    collectionName: 'baiya_settlements',
+                    docId: settlementDocId,
+                    payload: {
+                      'id': settlementDocId,
+                      'baiyaId': baiyaId,
+                      'baiyaName': baiyaName,
+                      'apartmentName': aptName,
+                      'month': _selectedReportMonth,
+                      'totalJobsCompleted': completed.length,
+                      'totalEarnings': totalMonthlyIncome,
+                      'platformFeeDeducted': 0,
+                      'netPayable': totalMonthlyIncome,
+                      'paymentStatus': 'pending',
+                    },
+                  );
+                  if (!mounted) return;
+                  await PdfReportService.generateAndDownloadPdf(
+                    context: context,
+                    fileNamePrefix:
+                        'Baiya_Income_${baiyaName}_$_selectedReportMonth',
+                    reportTitle: 'Baiya Monthly Income Report',
+                    subtitle: '$baiyaName - $aptName',
+                    filterSummary: _selectedReportMonth == 'ALL'
+                        ? 'All Months'
+                        : 'Month: $_selectedReportMonth',
+                    summaryItems: [
+                      PdfReportSummaryItem(
+                        label: 'Completed Jobs',
+                        value: '${completed.length}',
+                      ),
+                      PdfReportSummaryItem(
+                        label: 'Avg / Task',
+                        value: 'Rs.$avgPerJob',
+                      ),
+                      PdfReportSummaryItem(
+                        label: 'Total Income',
+                        value: 'Rs.$totalMonthlyIncome',
                       ),
                     ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFF93C5FD)),
-                    ),
-                    child: Text(
-                      _selectedReportMonth == 'ALL'
-                          ? 'All Months'
-                          : 'Month: $_selectedReportMonth',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF1D4ED8),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: availableMonths.map((m) {
-                    final selected = _selectedReportMonth == m;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(
-                          m == 'ALL' ? 'All Months' : '$m Month',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: selected
-                                ? Colors.white
-                                : const Color(0xFF334155),
-                          ),
+                    rows: completed.map((o) {
+                      final pay = o.finalPay ?? o.estimatedPay;
+                      return PdfReportRow(
+                        code: o.requestId,
+                        partyOrDoor: 'Door [${o.doorNumber}] (${o.ownerName})',
+                        description: PdfReportService.limitWorkDescription(
+                          o.translatedText,
+                          maxLength: 45,
                         ),
-                        selected: selected,
-                        selectedColor: const Color(0xFF0F172A),
-                        onSelected: (_) =>
-                            setState(() => _selectedReportMonth = m),
-                      ),
-                    );
-                  }).toList(),
+                        date: o.completedAt ?? o.createdAt,
+                        amountText: '+Rs.$pay',
+                      );
+                    }).toList(),
+                  );
+                },
+                icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                label: const Text(
+                  'Download PDF',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
@@ -1201,11 +1240,11 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
           const SizedBox(height: 16),
         ],
 
-        // Itemized Income Ledger
+        // Itemized Income Ledger (with 45-char description limit)
         const Text(
-          'Itemized Monthly Income Ledger',
+          'Itemized Monthly Income Ledger (Work description max 45 chars)',
           style: TextStyle(
-            fontSize: 15,
+            fontSize: 14.5,
             fontWeight: FontWeight.w800,
             color: Color(0xFF0F172A),
           ),
@@ -1228,6 +1267,10 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
         else
           ...completed.map((order) {
             final pay = order.finalPay ?? order.estimatedPay;
+            final limitedDesc = PdfReportService.limitWorkDescription(
+              order.translatedText,
+              maxLength: 45,
+            );
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
@@ -1253,7 +1296,9 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          order.translatedText,
+                          limitedDesc,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,

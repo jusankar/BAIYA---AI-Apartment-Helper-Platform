@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/pdf_report_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/work_order_model.dart';
 import '../../data/repositories/auth_repository.dart';
@@ -1685,169 +1686,311 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // 1. Report Generator Filter & Action Card
+        // 1. Simple Compact Report Filter & Download PDF Card
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.assessment_rounded,
-                        color: Color(0xFF0F172A),
-                        size: 20,
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Admin Financial Report Generator',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_lastGeneratedTimestamp != null)
-                    Container(
+                  Expanded(
+                    child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
+                        horizontal: 10,
+                        vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDF4),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFF86EFAC)),
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
-                      child: Text(
-                        'Generated $_lastGeneratedTimestamp',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF166534),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Generate monthly reports for Baiya Income, Owner Expense, and Platform Fee revenue:',
-                style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 14),
-
-              DropdownButtonFormField<String>(
-                value: _adminReportApartmentId,
-                decoration: InputDecoration(
-                  labelText: 'Filter by Apartment',
-                  prefixIcon: const Icon(Icons.apartment_rounded),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: 'ALL',
-                    child: Text('All Apartments'),
-                  ),
-                  ...apartments.map(
-                    (apt) => DropdownMenuItem(
-                      value: apt.id,
-                      child: Text(apt.name),
-                    ),
-                  ),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() => _adminReportApartmentId = v);
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: availableMonths.map((m) {
-                    final selected = _adminReportMonth == m;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(
-                          m == 'ALL' ? 'All Months' : '$m Month',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: selected
-                                ? Colors.white
-                                : const Color(0xFF334155),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _adminReportApartmentId,
+                          isExpanded: true,
+                          isDense: true,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
                           ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'ALL',
+                              child: Text('Apt: All Apartments'),
+                            ),
+                            ...apartments.map(
+                              (apt) => DropdownMenuItem(
+                                value: apt.id,
+                                child: Text('Apt: ${apt.name}'),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _adminReportApartmentId = v);
+                            }
+                          },
                         ),
-                        selected: selected,
-                        selectedColor: const Color(0xFF0F172A),
-                        onSelected: (_) =>
-                            setState(() => _adminReportMonth = m),
                       ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _reportTypeChip('all', 'All Reports'),
-                    const SizedBox(width: 8),
-                    _reportTypeChip('baiya', 'Baiya Income'),
-                    const SizedBox(width: 8),
-                    _reportTypeChip('owner', 'Owner Expense'),
-                    const SizedBox(width: 8),
-                    _reportTypeChip('platform', 'Platform Fee'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              SizedBox(
-                height: 48,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0F172A),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: () {
-                    final now = TimeOfDay.now().format(context);
-                    setState(() => _lastGeneratedTimestamp = now);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Generated Report: Baiya Income ₹$totalBaiyaIncome · Platform Fee ₹$totalPlatformFee · Owner Total Expense ₹$totalOwnerExpense',
-                        ),
-                        backgroundColor: const Color(0xFF16A34A),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.summarize_rounded),
-                  label: const Text(
-                    'Generate Baiya, Owner & Platform Fee Report',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _adminReportMonth,
+                          isExpanded: true,
+                          isDense: true,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                          ),
+                          items: availableMonths.map((m) {
+                            return DropdownMenuItem<String>(
+                              value: m,
+                              child: Text(
+                                m == 'ALL' ? 'Month: All' : 'Month: $m',
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _adminReportMonth = v);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _adminReportType,
+                          isExpanded: true,
+                          isDense: true,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'all',
+                              child: Text('View: All Reports'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'baiya',
+                              child: Text('View: Baiya Income'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'owner',
+                              child: Text('View: Owner Expense'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'platform',
+                              child: Text('View: Platform Fee'),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _adminReportType = v);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFDC2626),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () async {
+                      final now = TimeOfDay.now().format(context);
+                      setState(() => _lastGeneratedTimestamp = now);
+
+                      final repo = ref.read(firestoreRepositoryProvider);
+                      for (final row in baiyaReportRows) {
+                        final docId =
+                            'settle_${row['name']}_${_adminReportMonth.toLowerCase()}';
+                        await repo.syncMonthlyReportToFirestore(
+                          collectionName: 'baiya_settlements',
+                          docId: docId,
+                          payload: {
+                            'id': docId,
+                            'baiyaName': row['name'],
+                            'apartmentName': row['apartment'],
+                            'month': _adminReportMonth,
+                            'totalJobsCompleted': row['jobsCount'],
+                            'totalEarnings': row['income'],
+                            'netPayable': row['income'],
+                            'platformFeeGenerated': row['platformFee'],
+                            'paymentStatus': 'pending',
+                          },
+                        );
+                      }
+                      for (final row in ownerReportRows) {
+                        final docId =
+                            'bill_${row['name']}_${row['door']}_${_adminReportMonth.toLowerCase()}';
+                        await repo.syncMonthlyReportToFirestore(
+                          collectionName: 'owner_bills',
+                          docId: docId,
+                          payload: {
+                            'id': docId,
+                            'ownerName': row['name'],
+                            'apartmentName': row['apartment'],
+                            'blockName': row['block'],
+                            'doorNumber': row['door'],
+                            'month': _adminReportMonth,
+                            'totalJobs': row['jobsCount'],
+                            'serviceCharges': row['serviceCost'],
+                            'platformFees': row['platformFee'],
+                            'totalBillAmount': row['totalExpense'],
+                            'outstandingAmount': row['totalExpense'],
+                            'paymentStatus': 'pending',
+                          },
+                        );
+                      }
+
+                      if (!mounted) return;
+
+                      final pdfRows = <PdfReportRow>[];
+                      if (_adminReportType == 'baiya') {
+                        for (final r in baiyaReportRows) {
+                          pdfRows.add(
+                            PdfReportRow(
+                              code: 'BAIYA',
+                              partyOrDoor: '${r['name']} (${r['apartment']})',
+                              description: PdfReportService.limitWorkDescription(
+                                'Jobs: ${r['jobsCount']} | Fee Gen: Rs.${r['platformFee']}',
+                                maxLength: 45,
+                              ),
+                              date: _adminReportMonth,
+                              amountText: 'Rs.${r['income']}',
+                            ),
+                          );
+                        }
+                      } else if (_adminReportType == 'owner') {
+                        for (final r in ownerReportRows) {
+                          pdfRows.add(
+                            PdfReportRow(
+                              code: 'Door [${r['door']}]',
+                              partyOrDoor: '${r['name']} (${r['apartment']})',
+                              description: PdfReportService.limitWorkDescription(
+                                'Jobs: ${r['jobsCount']} | Service: Rs.${r['serviceCost']} + Fee: Rs.${r['platformFee']}',
+                                maxLength: 45,
+                              ),
+                              date: _adminReportMonth,
+                              amountText: 'Rs.${r['totalExpense']}',
+                            ),
+                          );
+                        }
+                      } else {
+                        for (final o in filteredCompleted) {
+                          final servicePay = o.finalPay ?? o.estimatedPay;
+                          pdfRows.add(
+                            PdfReportRow(
+                              code: o.requestId,
+                              partyOrDoor:
+                                  'Door [${o.doorNumber}] · ${o.assignedBaiyaName ?? 'Helper'}',
+                              description: PdfReportService.limitWorkDescription(
+                                o.translatedText,
+                                maxLength: 45,
+                              ),
+                              date: o.completedAt ?? o.createdAt,
+                              amountText:
+                                  'Rs.$servicePay (+Rs.${o.platformFee} Fee)',
+                            ),
+                          );
+                        }
+                      }
+
+                      final selectedAptName = _adminReportApartmentId == 'ALL'
+                          ? 'All Apartments'
+                          : (apartments
+                                  .where((a) => a.id == _adminReportApartmentId)
+                                  .map((a) => a.name)
+                                  .firstOrNull ??
+                              'Apartment');
+
+                      await PdfReportService.generateAndDownloadPdf(
+                        context: context,
+                        fileNamePrefix:
+                            'Admin_Report_${_adminReportType}_$_adminReportMonth',
+                        reportTitle:
+                            'Admin Consolidated Financial Report (${_adminReportType.toUpperCase()})',
+                        subtitle: selectedAptName,
+                        filterSummary: _adminReportMonth == 'ALL'
+                            ? 'All Months'
+                            : 'Month: $_adminReportMonth',
+                        summaryItems: [
+                          PdfReportSummaryItem(
+                            label: 'Baiya Income',
+                            value: 'Rs.$totalBaiyaIncome',
+                          ),
+                          PdfReportSummaryItem(
+                            label: 'Platform Fee',
+                            value: 'Rs.$totalPlatformFee',
+                          ),
+                          PdfReportSummaryItem(
+                            label: 'Owner Expense',
+                            value: 'Rs.$totalOwnerExpense',
+                          ),
+                        ],
+                        rows: pdfRows,
+                      );
+                    },
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                    label: const Text(
+                      'Download PDF',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -2167,7 +2310,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           ),
         ],
 
-        // 5. PLATFORM FEE REVENUE REPORT SECTION
+        // 5. PLATFORM FEE REVENUE REPORT SECTION (with 45-char description limit)
         if (_adminReportType == 'all' || _adminReportType == 'platform') ...[
           Container(
             padding: const EdgeInsets.all(16),
@@ -2218,6 +2361,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 else
                   ...filteredCompleted.map((order) {
                     final servicePay = order.finalPay ?? order.estimatedPay;
+                    final limitedDesc = PdfReportService.limitWorkDescription(
+                      order.translatedText,
+                      maxLength: 45,
+                    );
                     return Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(11),
@@ -2243,6 +2390,17 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
+                                  limitedDesc,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF334155),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
                                   'Owner: ${order.ownerName} · Baiya: ${order.assignedBaiyaName ?? 'Helper'} (₹$servicePay)',
                                   style: const TextStyle(
                                     fontSize: 11.5,
@@ -2252,6 +2410,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                               ],
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 9,
@@ -2281,23 +2440,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           ),
         ],
       ],
-    );
-  }
-
-  Widget _reportTypeChip(String key, String label) {
-    final selected = _adminReportType == key;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          color: selected ? Colors.white : const Color(0xFF334155),
-        ),
-      ),
-      selected: selected,
-      selectedColor: const Color(0xFF2563EB),
-      onSelected: (_) => setState(() => _adminReportType = key),
     );
   }
 

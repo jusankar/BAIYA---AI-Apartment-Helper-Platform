@@ -1544,7 +1544,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   }
 
   String _extractAdminOrderMonth(WorkOrderModel order) {
-    final raw = (order.completedAt ?? order.createdAt).trim();
+    final completedRaw = (order.completedAt ?? '').trim();
+    final createdRaw = order.createdAt.trim();
+    final raw = completedRaw.isNotEmpty ? completedRaw : createdRaw;
     if (raw.length >= 3) {
       final prefix = raw.substring(0, 3);
       const validMonths = {
@@ -1563,7 +1565,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       };
       if (validMonths.contains(prefix)) return prefix;
     }
-    return 'Current';
+    return 'Dec';
   }
 
   /// BOTTOM MENU ITEM 4 (Report):
@@ -1579,7 +1581,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     final completedAll =
         orders.where((o) => o.status == 'completed').toList();
 
-    final availableMonths = <String>{'ALL'};
+    final availableMonths = <String>{'ALL', 'Dec'};
     for (final o in completedAll) {
       availableMonths.add(_extractAdminOrderMonth(o));
     }
@@ -1698,13 +1700,44 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.assessment_rounded,
+                        color: Color(0xFF1E3A8A),
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Admin Financial Report Generator',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_lastGeneratedTimestamp.isNotEmpty)
+                    Text(
+                      'Synced $_lastGeneratedTimestamp',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF059669),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
                 children: [
                   Expanded(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(10),
@@ -1714,7 +1747,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                         child: DropdownButton<String>(
                           value: _adminReportApartmentId,
                           isExpanded: true,
-                          isDense: true,
                           style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -1744,10 +1776,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(10),
@@ -1757,7 +1787,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                         child: DropdownButton<String>(
                           value: _adminReportMonth,
                           isExpanded: true,
-                          isDense: true,
                           style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -1787,10 +1816,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 children: [
                   Expanded(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(10),
@@ -1800,7 +1827,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                         child: DropdownButton<String>(
                           value: _adminReportType,
                           isExpanded: true,
-                          isDense: true,
                           style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -1834,159 +1860,165 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFDC2626),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 11,
+                  SizedBox(
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFDC2626),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(125, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    onPressed: () async {
-                      final now = TimeOfDay.now().format(context);
-                      setState(() => _lastGeneratedTimestamp = now);
+                      onPressed: () async {
+                        final now = TimeOfDay.now().format(context);
+                        setState(() => _lastGeneratedTimestamp = now);
 
-                      final repo = ref.read(firestoreRepositoryProvider);
-                      for (final row in baiyaReportRows) {
-                        final docId =
-                            'settle_${row['name']}_${_adminReportMonth.toLowerCase()}';
-                        await repo.syncMonthlyReportToFirestore(
-                          collectionName: 'baiya_settlements',
-                          docId: docId,
-                          payload: {
-                            'id': docId,
-                            'baiyaName': row['name'],
-                            'apartmentName': row['apartment'],
-                            'month': _adminReportMonth,
-                            'totalJobsCompleted': row['jobsCount'],
-                            'totalEarnings': row['income'],
-                            'netPayable': row['income'],
-                            'platformFeeGenerated': row['platformFee'],
-                            'paymentStatus': 'pending',
-                          },
+                        final repo = ref.read(firestoreRepositoryProvider);
+                        for (final row in baiyaReportRows) {
+                          final docId =
+                              'settle_${row['name']}_${_adminReportMonth.toLowerCase()}';
+                          await repo.syncMonthlyReportToFirestore(
+                            collectionName: 'baiya_settlements',
+                            docId: docId,
+                            payload: {
+                              'id': docId,
+                              'baiyaName': row['name'],
+                              'apartmentName': row['apartment'],
+                              'month': _adminReportMonth,
+                              'totalJobsCompleted': row['jobsCount'],
+                              'totalEarnings': row['income'],
+                              'netPayable': row['income'],
+                              'platformFeeGenerated': row['platformFee'],
+                              'paymentStatus': 'pending',
+                            },
+                          );
+                        }
+                        for (final row in ownerReportRows) {
+                          final docId =
+                              'bill_${row['name']}_${row['door']}_${_adminReportMonth.toLowerCase()}';
+                          await repo.syncMonthlyReportToFirestore(
+                            collectionName: 'owner_bills',
+                            docId: docId,
+                            payload: {
+                              'id': docId,
+                              'ownerName': row['name'],
+                              'apartmentName': row['apartment'],
+                              'blockName': row['block'],
+                              'doorNumber': row['door'],
+                              'month': _adminReportMonth,
+                              'totalJobs': row['jobsCount'],
+                              'serviceCharges': row['serviceCost'],
+                              'platformFees': row['platformFee'],
+                              'totalBillAmount': row['totalExpense'],
+                              'outstandingAmount': row['totalExpense'],
+                              'paymentStatus': 'pending',
+                            },
+                          );
+                        }
+
+                        if (!mounted) return;
+
+                        final pdfRows = <PdfReportRow>[];
+                        if (_adminReportType == 'baiya') {
+                          for (final r in baiyaReportRows) {
+                            pdfRows.add(
+                              PdfReportRow(
+                                code: 'BAIYA',
+                                partyOrDoor: '${r['name']} (${r['apartment']})',
+                                description:
+                                    PdfReportService.limitWorkDescription(
+                                  'Jobs: ${r['jobsCount']} | Fee Gen: Rs.${r['platformFee']}',
+                                  maxLength: 45,
+                                ),
+                                date: _adminReportMonth,
+                                amountText: 'Rs.${r['income']}',
+                              ),
+                            );
+                          }
+                        } else if (_adminReportType == 'owner') {
+                          for (final r in ownerReportRows) {
+                            pdfRows.add(
+                              PdfReportRow(
+                                code: 'Door [${r['door']}]',
+                                partyOrDoor: '${r['name']} (${r['apartment']})',
+                                description:
+                                    PdfReportService.limitWorkDescription(
+                                  'Jobs: ${r['jobsCount']} | Service: Rs.${r['serviceCost']} + Fee: Rs.${r['platformFee']}',
+                                  maxLength: 45,
+                                ),
+                                date: _adminReportMonth,
+                                amountText: 'Rs.${r['totalExpense']}',
+                              ),
+                            );
+                          }
+                        } else {
+                          for (final o in filteredCompleted) {
+                            final servicePay = o.finalPay ?? o.estimatedPay;
+                            pdfRows.add(
+                              PdfReportRow(
+                                code: o.requestId,
+                                partyOrDoor:
+                                    'Door [${o.doorNumber}] · ${o.assignedBaiyaName ?? 'Helper'}',
+                                description:
+                                    PdfReportService.limitWorkDescription(
+                                  o.translatedText,
+                                  maxLength: 45,
+                                ),
+                                date: o.completedAt ?? o.createdAt,
+                                amountText:
+                                    'Rs.$servicePay (+Rs.${o.platformFee} Fee)',
+                              ),
+                            );
+                          }
+                        }
+
+                        final selectedAptName = _adminReportApartmentId == 'ALL'
+                            ? 'All Apartments'
+                            : (apartments
+                                    .where(
+                                      (a) => a.id == _adminReportApartmentId,
+                                    )
+                                    .map((a) => a.name)
+                                    .firstOrNull ??
+                                'Apartment');
+
+                        await PdfReportService.generateAndDownloadPdf(
+                          context: context,
+                          fileNamePrefix:
+                              'Admin_Report_${_adminReportType}_$_adminReportMonth',
+                          reportTitle:
+                              'Admin Consolidated Financial Report (${_adminReportType.toUpperCase()})',
+                          subtitle: selectedAptName,
+                          filterSummary: _adminReportMonth == 'ALL'
+                              ? 'All Months'
+                              : 'Month: $_adminReportMonth',
+                          summaryItems: [
+                            PdfReportSummaryItem(
+                              label: 'Baiya Income',
+                              value: 'Rs.$totalBaiyaIncome',
+                            ),
+                            PdfReportSummaryItem(
+                              label: 'Platform Fee',
+                              value: 'Rs.$totalPlatformFee',
+                            ),
+                            PdfReportSummaryItem(
+                              label: 'Owner Expense',
+                              value: 'Rs.$totalOwnerExpense',
+                            ),
+                          ],
+                          rows: pdfRows,
                         );
-                      }
-                      for (final row in ownerReportRows) {
-                        final docId =
-                            'bill_${row['name']}_${row['door']}_${_adminReportMonth.toLowerCase()}';
-                        await repo.syncMonthlyReportToFirestore(
-                          collectionName: 'owner_bills',
-                          docId: docId,
-                          payload: {
-                            'id': docId,
-                            'ownerName': row['name'],
-                            'apartmentName': row['apartment'],
-                            'blockName': row['block'],
-                            'doorNumber': row['door'],
-                            'month': _adminReportMonth,
-                            'totalJobs': row['jobsCount'],
-                            'serviceCharges': row['serviceCost'],
-                            'platformFees': row['platformFee'],
-                            'totalBillAmount': row['totalExpense'],
-                            'outstandingAmount': row['totalExpense'],
-                            'paymentStatus': 'pending',
-                          },
-                        );
-                      }
-
-                      if (!mounted) return;
-
-                      final pdfRows = <PdfReportRow>[];
-                      if (_adminReportType == 'baiya') {
-                        for (final r in baiyaReportRows) {
-                          pdfRows.add(
-                            PdfReportRow(
-                              code: 'BAIYA',
-                              partyOrDoor: '${r['name']} (${r['apartment']})',
-                              description: PdfReportService.limitWorkDescription(
-                                'Jobs: ${r['jobsCount']} | Fee Gen: Rs.${r['platformFee']}',
-                                maxLength: 45,
-                              ),
-                              date: _adminReportMonth,
-                              amountText: 'Rs.${r['income']}',
-                            ),
-                          );
-                        }
-                      } else if (_adminReportType == 'owner') {
-                        for (final r in ownerReportRows) {
-                          pdfRows.add(
-                            PdfReportRow(
-                              code: 'Door [${r['door']}]',
-                              partyOrDoor: '${r['name']} (${r['apartment']})',
-                              description: PdfReportService.limitWorkDescription(
-                                'Jobs: ${r['jobsCount']} | Service: Rs.${r['serviceCost']} + Fee: Rs.${r['platformFee']}',
-                                maxLength: 45,
-                              ),
-                              date: _adminReportMonth,
-                              amountText: 'Rs.${r['totalExpense']}',
-                            ),
-                          );
-                        }
-                      } else {
-                        for (final o in filteredCompleted) {
-                          final servicePay = o.finalPay ?? o.estimatedPay;
-                          pdfRows.add(
-                            PdfReportRow(
-                              code: o.requestId,
-                              partyOrDoor:
-                                  'Door [${o.doorNumber}] · ${o.assignedBaiyaName ?? 'Helper'}',
-                              description: PdfReportService.limitWorkDescription(
-                                o.translatedText,
-                                maxLength: 45,
-                              ),
-                              date: o.completedAt ?? o.createdAt,
-                              amountText:
-                                  'Rs.$servicePay (+Rs.${o.platformFee} Fee)',
-                            ),
-                          );
-                        }
-                      }
-
-                      final selectedAptName = _adminReportApartmentId == 'ALL'
-                          ? 'All Apartments'
-                          : (apartments
-                                  .where((a) => a.id == _adminReportApartmentId)
-                                  .map((a) => a.name)
-                                  .firstOrNull ??
-                              'Apartment');
-
-                      await PdfReportService.generateAndDownloadPdf(
-                        context: context,
-                        fileNamePrefix:
-                            'Admin_Report_${_adminReportType}_$_adminReportMonth',
-                        reportTitle:
-                            'Admin Consolidated Financial Report (${_adminReportType.toUpperCase()})',
-                        subtitle: selectedAptName,
-                        filterSummary: _adminReportMonth == 'ALL'
-                            ? 'All Months'
-                            : 'Month: $_adminReportMonth',
-                        summaryItems: [
-                          PdfReportSummaryItem(
-                            label: 'Baiya Income',
-                            value: 'Rs.$totalBaiyaIncome',
-                          ),
-                          PdfReportSummaryItem(
-                            label: 'Platform Fee',
-                            value: 'Rs.$totalPlatformFee',
-                          ),
-                          PdfReportSummaryItem(
-                            label: 'Owner Expense',
-                            value: 'Rs.$totalOwnerExpense',
-                          ),
-                        ],
-                        rows: pdfRows,
-                      );
-                    },
-                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
-                    label: const Text(
-                      'Download PDF',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.bold,
+                      },
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                      label: const Text(
+                        'Download PDF',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),

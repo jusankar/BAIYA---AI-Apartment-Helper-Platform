@@ -1136,26 +1136,33 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
   }
 
   String _extractMonthLabel(WorkOrderModel order) {
-    final raw = (order.completedAt ?? order.createdAt).trim();
-    if (raw.length >= 3) {
-      final prefix = raw.substring(0, 3);
-      const validMonths = {
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      };
-      if (validMonths.contains(prefix)) return prefix;
+    final completedRaw = (order.completedAt ?? '').trim();
+    final createdRaw = order.createdAt.trim();
+    final raw = completedRaw.isNotEmpty ? completedRaw : createdRaw;
+    const validMonths = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    for (final m in validMonths) {
+      if (raw.startsWith(m) || raw.contains('$m ')) {
+        return m;
+      }
     }
-    return 'Current';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed != null) {
+      return validMonths[parsed.month - 1];
+    }
+    return 'Dec';
   }
 
   /// TAB 2 (Report): Monthly Expense Report for House Owner from Database
@@ -1170,18 +1177,24 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     final allCompleted =
         myOrders.where((o) => o.status == 'completed').toList();
 
-    final availableMonths = <String>{'ALL'};
+    final availableMonths = <String>['ALL'];
     for (final o in allCompleted) {
-      availableMonths.add(_extractMonthLabel(o));
+      final m = _extractMonthLabel(o);
+      if (!availableMonths.contains(m)) {
+        availableMonths.add(m);
+      }
     }
-    if (!availableMonths.contains(_selectedMonthFilter)) {
-      _selectedMonthFilter = 'ALL';
+    if (!availableMonths.contains('Dec')) {
+      availableMonths.add('Dec');
     }
+    final activeMonthFilter = availableMonths.contains(_selectedMonthFilter)
+        ? _selectedMonthFilter
+        : 'ALL';
 
-    final completed = _selectedMonthFilter == 'ALL'
+    final completed = activeMonthFilter == 'ALL'
         ? allCompleted
         : allCompleted
-            .where((o) => _extractMonthLabel(o) == _selectedMonthFilter)
+            .where((o) => _extractMonthLabel(o) == activeMonthFilter)
             .toList();
 
     final pendingOrActive = myOrders
@@ -1209,139 +1222,178 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Simple Compact Filter Row + Download PDF Button
+        // Simple Filter & PDF Download Header Card
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.all(14),
           margin: const EdgeInsets.only(bottom: 14),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.calendar_month_rounded,
-                size: 18,
-                color: Color(0xFF475569),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedMonthFilter,
-                    isDense: true,
-                    isExpanded: true,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF0F172A),
+              const Row(
+                children: [
+                  Icon(
+                    Icons.assessment_rounded,
+                    color: Color(0xFF0F172A),
+                    size: 20,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Owner Monthly Expense Report',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
                     ),
-                    items: availableMonths.map((month) {
-                      return DropdownMenuItem<String>(
-                        value: month,
-                        child: Text(
-                          month == 'ALL' ? 'Month: All Months' : 'Month: $month',
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _selectedMonthFilter = val);
-                      }
-                    },
                   ),
-                ),
+                ],
               ),
-              const SizedBox(width: 10),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFDC2626),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                onPressed: () async {
-                  final repo = ref.read(firestoreRepositoryProvider);
-                  final currentUser = ref.read(loggedInUserProvider);
-                  final ownerKey = currentUser?.uid ?? '${apartmentName}_$doorNumber';
-                  final billDocId =
-                      'bill_${ownerKey}_${_selectedMonthFilter.toLowerCase()}';
-                  await repo.syncMonthlyReportToFirestore(
-                    collectionName: 'owner_bills',
-                    docId: billDocId,
-                    payload: {
-                      'id': billDocId,
-                      'ownerId': currentUser?.uid ?? '',
-                      'ownerName': ownerName,
-                      'apartmentName': apartmentName,
-                      'blockName': blockName,
-                      'doorNumber': doorNumber,
-                      'month': _selectedMonthFilter,
-                      'totalJobs': completed.length,
-                      'serviceCharges': baiyaTotal,
-                      'platformFees': platformTotal,
-                      'totalBillAmount': grandTotal,
-                      'outstandingAmount': grandTotal,
-                      'paymentStatus': 'pending',
-                    },
-                  );
-                  if (!mounted) return;
-                  await PdfReportService.generateAndDownloadPdf(
-                    context: context,
-                    fileNamePrefix: 'Owner_Expense_${doorNumber}_$_selectedMonthFilter',
-                    reportTitle: 'Owner Monthly Expense Report',
-                    subtitle: '$apartmentName - $blockName - Door [$doorNumber] ($ownerName)',
-                    filterSummary: _selectedMonthFilter == 'ALL'
-                        ? 'All Months'
-                        : 'Month: $_selectedMonthFilter',
-                    summaryItems: [
-                      PdfReportSummaryItem(
-                        label: 'Completed Jobs',
-                        value: '${completed.length}',
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
                       ),
-                      PdfReportSummaryItem(
-                        label: 'Service Cost',
-                        value: 'Rs.$baiyaTotal',
-                      ),
-                      PdfReportSummaryItem(
-                        label: 'Platform Fee',
-                        value: 'Rs.$platformTotal',
-                      ),
-                      PdfReportSummaryItem(
-                        label: 'Total Expense',
-                        value: 'Rs.$grandTotal',
-                      ),
-                    ],
-                    rows: completed.map((o) {
-                      final serviceCharge = o.finalPay ?? o.estimatedPay;
-                      final totalOrderCost = serviceCharge + o.platformFee;
-                      final rawDesc = o.originalText.isNotEmpty
-                          ? o.originalText
-                          : o.translatedText;
-                      return PdfReportRow(
-                        code: o.requestId,
-                        partyOrDoor: o.assignedBaiyaName ?? 'Baiya Helper',
-                        description: PdfReportService.limitWorkDescription(
-                          rawDesc,
-                          maxLength: 45,
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: activeMonthFilter,
+                          isExpanded: true,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                          ),
+                          items: availableMonths.map((month) {
+                            return DropdownMenuItem<String>(
+                              value: month,
+                              child: Text(
+                                month == 'ALL'
+                                    ? 'Month: All Months'
+                                    : 'Month: $month',
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _selectedMonthFilter = val);
+                            }
+                          },
                         ),
-                        date: o.completedAt ?? o.createdAt,
-                        amountText: 'Rs.$totalOrderCost',
-                      );
-                    }).toList(),
-                  );
-                },
-                icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
-                label: const Text(
-                  'Download PDF',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
-                ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(120, 44),
+                        backgroundColor: const Color(0xFFDC2626),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () async {
+                        final repo = ref.read(firestoreRepositoryProvider);
+                        final currentUser = ref.read(loggedInUserProvider);
+                        final ownerKey =
+                            currentUser?.uid ?? '${apartmentName}_$doorNumber';
+                        final billDocId =
+                            'bill_${ownerKey}_${activeMonthFilter.toLowerCase()}';
+                        await repo.syncMonthlyReportToFirestore(
+                          collectionName: 'owner_bills',
+                          docId: billDocId,
+                          payload: {
+                            'id': billDocId,
+                            'ownerId': currentUser?.uid ?? '',
+                            'ownerName': ownerName,
+                            'apartmentName': apartmentName,
+                            'blockName': blockName,
+                            'doorNumber': doorNumber,
+                            'month': activeMonthFilter,
+                            'totalJobs': completed.length,
+                            'serviceCharges': baiyaTotal,
+                            'platformFees': platformTotal,
+                            'totalBillAmount': grandTotal,
+                            'outstandingAmount': grandTotal,
+                            'paymentStatus': 'pending',
+                          },
+                        );
+                        if (!mounted) return;
+                        await PdfReportService.generateAndDownloadPdf(
+                          context: context,
+                          fileNamePrefix:
+                              'Owner_Expense_${doorNumber}_$activeMonthFilter',
+                          reportTitle: 'Owner Monthly Expense Report',
+                          subtitle:
+                              '$apartmentName - $blockName - Door [$doorNumber] ($ownerName)',
+                          filterSummary: activeMonthFilter == 'ALL'
+                              ? 'All Months'
+                              : 'Month: $activeMonthFilter',
+                          summaryItems: [
+                            PdfReportSummaryItem(
+                              label: 'Completed Jobs',
+                              value: '${completed.length}',
+                            ),
+                            PdfReportSummaryItem(
+                              label: 'Service Cost',
+                              value: 'Rs.$baiyaTotal',
+                            ),
+                            PdfReportSummaryItem(
+                              label: 'Platform Fee',
+                              value: 'Rs.$platformTotal',
+                            ),
+                            PdfReportSummaryItem(
+                              label: 'Total Expense',
+                              value: 'Rs.$grandTotal',
+                            ),
+                          ],
+                          rows: completed.map((o) {
+                            final serviceCharge = o.finalPay ?? o.estimatedPay;
+                            final totalOrderCost =
+                                serviceCharge + o.platformFee;
+                            final rawDesc = o.originalText.isNotEmpty
+                                ? o.originalText
+                                : o.translatedText;
+                            return PdfReportRow(
+                              code: o.requestId,
+                              partyOrDoor: o.assignedBaiyaName ?? 'Baiya Helper',
+                              description:
+                                  PdfReportService.limitWorkDescription(
+                                rawDesc,
+                                maxLength: 45,
+                              ),
+                              date: o.completedAt ?? o.createdAt,
+                              amountText: 'Rs.$totalOrderCost',
+                            );
+                          }).toList(),
+                        );
+                      },
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                      label: const Text(
+                        'Download PDF',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

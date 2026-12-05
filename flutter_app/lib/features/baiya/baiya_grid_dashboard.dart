@@ -862,26 +862,33 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
   }
 
   String _extractOrderMonth(WorkOrderModel order) {
-    final raw = (order.completedAt ?? order.createdAt).trim();
-    if (raw.length >= 3) {
-      final prefix = raw.substring(0, 3);
-      const validMonths = {
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      };
-      if (validMonths.contains(prefix)) return prefix;
+    final completedRaw = (order.completedAt ?? '').trim();
+    final createdRaw = order.createdAt.trim();
+    final raw = completedRaw.isNotEmpty ? completedRaw : createdRaw;
+    const validMonths = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    for (final m in validMonths) {
+      if (raw.startsWith(m) || raw.contains('$m ')) {
+        return m;
+      }
     }
-    return 'Current';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed != null) {
+      return validMonths[parsed.month - 1];
+    }
+    return 'Dec';
   }
 
   /// TAB 3 (Report): Baiya Monthly Income Report
@@ -893,25 +900,28 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     final baiyaId = currentUser?.uid ?? '';
     final baiyaName = currentUser?.name ?? 'Baiya';
 
-    // Completed orders done by this Baiya (or in this apartment if assignedBaiyaId matches or wasn't set)
-    final allCompleted = allOrders.where((o) {
-      if (o.status != 'completed') return false;
-      if (o.assignedBaiyaId == null || o.assignedBaiyaId!.isEmpty) return true;
-      return o.assignedBaiyaId == baiyaId;
-    }).toList();
+    // All completed orders in this Baiya's apartment
+    final allCompleted =
+        allOrders.where((o) => o.status == 'completed').toList();
 
-    final availableMonths = <String>{'ALL'};
+    final availableMonths = <String>['ALL'];
     for (final o in allCompleted) {
-      availableMonths.add(_extractOrderMonth(o));
+      final m = _extractOrderMonth(o);
+      if (!availableMonths.contains(m)) {
+        availableMonths.add(m);
+      }
     }
-    if (!availableMonths.contains(_selectedReportMonth)) {
-      _selectedReportMonth = 'ALL';
+    if (!availableMonths.contains('Dec')) {
+      availableMonths.add('Dec');
     }
+    final activeMonthFilter = availableMonths.contains(_selectedReportMonth)
+        ? _selectedReportMonth
+        : 'ALL';
 
-    final completed = _selectedReportMonth == 'ALL'
+    final completed = activeMonthFilter == 'ALL'
         ? allCompleted
         : allCompleted
-            .where((o) => _extractOrderMonth(o) == _selectedReportMonth)
+            .where((o) => _extractOrderMonth(o) == activeMonthFilter)
             .toList();
 
     final inProgressOrPending = allOrders
@@ -942,127 +952,161 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Simple Compact Filter Row + Download PDF Button
+        // Simple Filter & PDF Download Header Card
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.all(14),
           margin: const EdgeInsets.only(bottom: 14),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.calendar_month_rounded,
-                size: 18,
-                color: Color(0xFF475569),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedReportMonth,
-                    isDense: true,
-                    isExpanded: true,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF0F172A),
+              const Row(
+                children: [
+                  Icon(
+                    Icons.assessment_rounded,
+                    color: Color(0xFF0F172A),
+                    size: 20,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Baiya Monthly Income Report',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
                     ),
-                    items: availableMonths.map((m) {
-                      return DropdownMenuItem<String>(
-                        value: m,
-                        child: Text(
-                          m == 'ALL' ? 'Month: All Months' : 'Month: $m',
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _selectedReportMonth = val);
-                      }
-                    },
                   ),
-                ),
+                ],
               ),
-              const SizedBox(width: 10),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFDC2626),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                onPressed: () async {
-                  final repo = ref.read(firestoreRepositoryProvider);
-                  final settlementDocId =
-                      'settle_${baiyaId.isNotEmpty ? baiyaId : 'baiya'}_${_selectedReportMonth.toLowerCase()}';
-                  await repo.syncMonthlyReportToFirestore(
-                    collectionName: 'baiya_settlements',
-                    docId: settlementDocId,
-                    payload: {
-                      'id': settlementDocId,
-                      'baiyaId': baiyaId,
-                      'baiyaName': baiyaName,
-                      'apartmentName': aptName,
-                      'month': _selectedReportMonth,
-                      'totalJobsCompleted': completed.length,
-                      'totalEarnings': totalMonthlyIncome,
-                      'platformFeeDeducted': 0,
-                      'netPayable': totalMonthlyIncome,
-                      'paymentStatus': 'pending',
-                    },
-                  );
-                  if (!mounted) return;
-                  await PdfReportService.generateAndDownloadPdf(
-                    context: context,
-                    fileNamePrefix:
-                        'Baiya_Income_${baiyaName}_$_selectedReportMonth',
-                    reportTitle: 'Baiya Monthly Income Report',
-                    subtitle: '$baiyaName - $aptName',
-                    filterSummary: _selectedReportMonth == 'ALL'
-                        ? 'All Months'
-                        : 'Month: $_selectedReportMonth',
-                    summaryItems: [
-                      PdfReportSummaryItem(
-                        label: 'Completed Jobs',
-                        value: '${completed.length}',
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
                       ),
-                      PdfReportSummaryItem(
-                        label: 'Avg / Task',
-                        value: 'Rs.$avgPerJob',
-                      ),
-                      PdfReportSummaryItem(
-                        label: 'Total Income',
-                        value: 'Rs.$totalMonthlyIncome',
-                      ),
-                    ],
-                    rows: completed.map((o) {
-                      final pay = o.finalPay ?? o.estimatedPay;
-                      return PdfReportRow(
-                        code: o.requestId,
-                        partyOrDoor: 'Door [${o.doorNumber}] (${o.ownerName})',
-                        description: PdfReportService.limitWorkDescription(
-                          o.translatedText,
-                          maxLength: 45,
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: activeMonthFilter,
+                          isExpanded: true,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                          ),
+                          items: availableMonths.map((m) {
+                            return DropdownMenuItem<String>(
+                              value: m,
+                              child: Text(
+                                m == 'ALL' ? 'Month: All Months' : 'Month: $m',
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _selectedReportMonth = val);
+                            }
+                          },
                         ),
-                        date: o.completedAt ?? o.createdAt,
-                        amountText: '+Rs.$pay',
-                      );
-                    }).toList(),
-                  );
-                },
-                icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
-                label: const Text(
-                  'Download PDF',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
-                ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(120, 44),
+                        backgroundColor: const Color(0xFFDC2626),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () async {
+                        final repo = ref.read(firestoreRepositoryProvider);
+                        final settlementDocId =
+                            'settle_${baiyaId.isNotEmpty ? baiyaId : 'baiya'}_${activeMonthFilter.toLowerCase()}';
+                        await repo.syncMonthlyReportToFirestore(
+                          collectionName: 'baiya_settlements',
+                          docId: settlementDocId,
+                          payload: {
+                            'id': settlementDocId,
+                            'baiyaId': baiyaId,
+                            'baiyaName': baiyaName,
+                            'apartmentName': aptName,
+                            'month': activeMonthFilter,
+                            'totalJobsCompleted': completed.length,
+                            'totalEarnings': totalMonthlyIncome,
+                            'platformFeeDeducted': 0,
+                            'netPayable': totalMonthlyIncome,
+                            'paymentStatus': 'pending',
+                          },
+                        );
+                        if (!mounted) return;
+                        await PdfReportService.generateAndDownloadPdf(
+                          context: context,
+                          fileNamePrefix:
+                              'Baiya_Income_${baiyaName}_$activeMonthFilter',
+                          reportTitle: 'Baiya Monthly Income Report',
+                          subtitle: '$baiyaName - $aptName',
+                          filterSummary: activeMonthFilter == 'ALL'
+                              ? 'All Months'
+                              : 'Month: $activeMonthFilter',
+                          summaryItems: [
+                            PdfReportSummaryItem(
+                              label: 'Completed Jobs',
+                              value: '${completed.length}',
+                            ),
+                            PdfReportSummaryItem(
+                              label: 'Avg / Task',
+                              value: 'Rs.$avgPerJob',
+                            ),
+                            PdfReportSummaryItem(
+                              label: 'Total Income',
+                              value: 'Rs.$totalMonthlyIncome',
+                            ),
+                          ],
+                          rows: completed.map((o) {
+                            final pay = o.finalPay ?? o.estimatedPay;
+                            return PdfReportRow(
+                              code: o.requestId,
+                              partyOrDoor:
+                                  'Door [${o.doorNumber}] (${o.ownerName})',
+                              description:
+                                  PdfReportService.limitWorkDescription(
+                                o.translatedText,
+                                maxLength: 45,
+                              ),
+                              date: o.completedAt ?? o.createdAt,
+                              amountText: '+Rs.$pay',
+                            );
+                          }).toList(),
+                        );
+                      },
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                      label: const Text(
+                        'Download PDF',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1242,7 +1286,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
 
         // Itemized Income Ledger (with 45-char description limit)
         const Text(
-          'Itemized Monthly Income Ledger (Work description max 45 chars)',
+          'Itemized Monthly Income Ledger (Max 45 chars)',
           style: TextStyle(
             fontSize: 14.5,
             fontWeight: FontWeight.w800,

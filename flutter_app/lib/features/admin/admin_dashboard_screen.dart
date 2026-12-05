@@ -269,8 +269,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       case 2:
         return 'Admin · Apartments & Door Layout';
       case 3:
-        return 'Admin · Work Orders & AI Pricing';
+        return 'Admin · Work Orders Monitor';
       case 4:
+        return 'Admin · AI Pricing & Fees';
+      case 5:
         return 'Admin · Monthly Financial Reports';
       default:
         return 'BAIYA Admin Console';
@@ -290,11 +292,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
         actions: [
-          IconButton(
-            tooltip: 'AI Dynamic Pricing Rules',
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: () => context.push('/admin/pricing'),
-          ),
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
@@ -337,6 +334,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     return _buildApartmentsAndLayoutSection(repo, apartments);
                   } else if (_selectedBottomIndex == 3) {
                     return _buildWorkOrdersMonitorSection(orders);
+                  } else if (_selectedBottomIndex == 4) {
+                    return _buildAiPricingConfigSection();
                   } else {
                     return _buildAdminReportsSection(
                       apartments: apartments,
@@ -359,11 +358,11 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         unselectedItemColor: const Color(0xFF64748B),
         selectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w800,
-          fontSize: 11.5,
+          fontSize: 11,
         ),
         unselectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w600,
-          fontSize: 11,
+          fontSize: 10.5,
         ),
         items: const [
           BottomNavigationBarItem(
@@ -381,6 +380,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           BottomNavigationBarItem(
             icon: Icon(Icons.assignment_rounded),
             label: 'Orders',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.tune_rounded),
+            label: 'AI Pricing',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.assessment_rounded),

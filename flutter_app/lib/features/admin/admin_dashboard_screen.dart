@@ -1539,7 +1539,766 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
   }
 
-  /// BOTTOM MENU ITEM 4: AI Dynamic Pricing & Platform Fee Configurator
+  String _extractAdminOrderMonth(WorkOrderModel order) {
+    final raw = (order.completedAt ?? order.createdAt).trim();
+    if (raw.length >= 3) {
+      final prefix = raw.substring(0, 3);
+      const validMonths = {
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      };
+      if (validMonths.contains(prefix)) return prefix;
+    }
+    return 'Current';
+  }
+
+  /// BOTTOM MENU ITEM 4 (Report):
+  /// Admin Report Generator for:
+  /// 1. Baiya Monthly Income Report
+  /// 2. Owner Monthly Expense Report
+  /// 3. Platform Fee Revenue Report
+  Widget _buildAdminReportsSection({
+    required List<ApartmentModel> apartments,
+    required List<AppUserModel> accounts,
+    required List<WorkOrderModel> orders,
+  }) {
+    final completedAll =
+        orders.where((o) => o.status == 'completed').toList();
+
+    final availableMonths = <String>{'ALL'};
+    for (final o in completedAll) {
+      availableMonths.add(_extractAdminOrderMonth(o));
+    }
+    if (!availableMonths.contains(_adminReportMonth)) {
+      _adminReportMonth = 'ALL';
+    }
+
+    if (_adminReportApartmentId != 'ALL' &&
+        !apartments.any((a) => a.id == _adminReportApartmentId)) {
+      _adminReportApartmentId = 'ALL';
+    }
+
+    final filteredCompleted = completedAll.where((o) {
+      final aptMatch = _adminReportApartmentId == 'ALL' ||
+          o.apartmentId == _adminReportApartmentId;
+      final monthMatch = _adminReportMonth == 'ALL' ||
+          _extractAdminOrderMonth(o) == _adminReportMonth;
+      return aptMatch && monthMatch;
+    }).toList();
+
+    final totalBaiyaIncome = filteredCompleted.fold<int>(
+      0,
+      (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
+    );
+    final totalPlatformFee = filteredCompleted.fold<int>(
+      0,
+      (sum, o) => sum + o.platformFee,
+    );
+    final totalOwnerExpense = totalBaiyaIncome + totalPlatformFee;
+
+    // 1. Build Baiya Monthly Income rows
+    final baiyaUsers = accounts.where((a) {
+      if (a.role != 'baiya') return false;
+      if (_adminReportApartmentId != 'ALL' &&
+          a.apartmentId != _adminReportApartmentId) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final baiyaReportRows = <Map<String, dynamic>>[];
+    for (final b in baiyaUsers) {
+      final jobs = filteredCompleted.where((o) {
+        if (o.assignedBaiyaId != null && o.assignedBaiyaId!.isNotEmpty) {
+          return o.assignedBaiyaId == b.uid;
+        }
+        return o.apartmentId == b.apartmentId;
+      }).toList();
+      final income = jobs.fold<int>(
+        0,
+        (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
+      );
+      final feeGenerated = jobs.fold<int>(
+        0,
+        (sum, o) => sum + o.platformFee,
+      );
+      baiyaReportRows.add({
+        'name': b.name,
+        'apartment': b.apartmentName,
+        'jobsCount': jobs.length,
+        'income': income,
+        'platformFee': feeGenerated,
+      });
+    }
+
+    // 2. Build Owner Monthly Expense rows
+    final ownerUsers = accounts.where((a) {
+      if (a.role != 'house_owner') return false;
+      if (_adminReportApartmentId != 'ALL' &&
+          a.apartmentId != _adminReportApartmentId) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final ownerReportRows = <Map<String, dynamic>>[];
+    for (final owner in ownerUsers) {
+      final ownerDoor = (owner.doorNumber ?? '').toUpperCase();
+      final jobs = filteredCompleted.where((o) {
+        if (o.ownerId == owner.uid) return true;
+        return o.apartmentId == owner.apartmentId &&
+            o.doorNumber.toUpperCase() == ownerDoor;
+      }).toList();
+      final serviceCost = jobs.fold<int>(
+        0,
+        (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
+      );
+      final feeCost = jobs.fold<int>(
+        0,
+        (sum, o) => sum + o.platformFee,
+      );
+      ownerReportRows.add({
+        'name': owner.name,
+        'apartment': owner.apartmentName,
+        'block': owner.blockName ?? '',
+        'door': owner.doorNumber ?? '',
+        'jobsCount': jobs.length,
+        'serviceCost': serviceCost,
+        'platformFee': feeCost,
+        'totalExpense': serviceCost + feeCost,
+      });
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // 1. Report Generator Filter & Action Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.assessment_rounded,
+                        color: Color(0xFF0F172A),
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Admin Financial Report Generator',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_lastGeneratedTimestamp != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF86EFAC)),
+                      ),
+                      child: Text(
+                        'Generated $_lastGeneratedTimestamp',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF166534),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Generate monthly reports for Baiya Income, Owner Expense, and Platform Fee revenue:',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 14),
+
+              DropdownButtonFormField<String>(
+                value: _adminReportApartmentId,
+                decoration: InputDecoration(
+                  labelText: 'Filter by Apartment',
+                  prefixIcon: const Icon(Icons.apartment_rounded),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                items: [
+                  const DropdownMenuItem(
+                    value: 'ALL',
+                    child: Text('All Apartments'),
+                  ),
+                  ...apartments.map(
+                    (apt) => DropdownMenuItem(
+                      value: apt.id,
+                      child: Text(apt.name),
+                    ),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _adminReportApartmentId = v);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: availableMonths.map((m) {
+                    final selected = _adminReportMonth == m;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(
+                          m == 'ALL' ? 'All Months' : '$m Month',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF0F172A),
+                        onSelected: (_) =>
+                            setState(() => _adminReportMonth = m),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _reportTypeChip('all', 'All Reports'),
+                    const SizedBox(width: 8),
+                    _reportTypeChip('baiya', 'Baiya Income'),
+                    const SizedBox(width: 8),
+                    _reportTypeChip('owner', 'Owner Expense'),
+                    const SizedBox(width: 8),
+                    _reportTypeChip('platform', 'Platform Fee'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              SizedBox(
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0F172A),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () {
+                    final now = TimeOfDay.now().format(context);
+                    setState(() => _lastGeneratedTimestamp = now);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Generated Report: Baiya Income ₹$totalBaiyaIncome · Platform Fee ₹$totalPlatformFee · Owner Total Expense ₹$totalOwnerExpense',
+                        ),
+                        backgroundColor: const Color(0xFF16A34A),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.summarize_rounded),
+                  label: const Text(
+                    'Generate Baiya, Owner & Platform Fee Report',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // 2. Consolidated Financial Summary Cards
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Consolidated Monthly Summary',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Baiya Income',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF1E40AF),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '₹$totalBaiyaIncome',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAF5FF),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE9D5FF)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Platform Fee',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF6B21A8),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '₹$totalPlatformFee',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF7E22CE),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFBBF7D0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Owner Expense',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF166534),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '₹$totalOwnerExpense',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF16A34A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // 3. BAIYA MONTHLY INCOME REPORT SECTION
+        if (_adminReportType == 'all' || _adminReportType == 'baiya') ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFBFDBFE), width: 1.5),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      '1. Baiya Monthly Income Report',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      'Total: ₹$totalBaiyaIncome',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF2563EB),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (baiyaReportRows.isEmpty)
+                  const Text(
+                    'No Baiya accounts found for the selected filter.',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                  )
+                else
+                  ...baiyaReportRows.map((row) {
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${row['name']} (${row['apartment']})',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Completed Jobs: ${row['jobsCount']} · Platform Fee Generated: ₹${row['platformFee']}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '₹${row['income']}',
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF2563EB),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ],
+
+        // 4. HOUSE OWNER MONTHLY EXPENSE REPORT SECTION
+        if (_adminReportType == 'all' || _adminReportType == 'owner') ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFBBF7D0), width: 1.5),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      '2. Owner Monthly Expense Report',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      'Total: ₹$totalOwnerExpense',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF16A34A),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (ownerReportRows.isEmpty)
+                  const Text(
+                    'No House Owner accounts found for the selected filter.',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                  )
+                else
+                  ...ownerReportRows.map((row) {
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${row['name']} · Door [${row['door']}] (${row['block']})',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${row['apartment']} · Jobs: ${row['jobsCount']} · Service: ₹${row['serviceCost']} + Fee: ₹${row['platformFee']}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '₹${row['totalExpense']}',
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF16A34A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ],
+
+        // 5. PLATFORM FEE REVENUE REPORT SECTION
+        if (_adminReportType == 'all' || _adminReportType == 'platform') ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE9D5FF), width: 1.5),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      '3. Platform Fee Revenue Statement',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      'Total Fee: ₹$totalPlatformFee',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF7E22CE),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Completed Orders: ${filteredCompleted.length} · Platform Fee per Order: ₹${_platformFeeFixed.toInt()}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (filteredCompleted.isEmpty)
+                  const Text(
+                    'No completed orders with platform fee in the selected period.',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                  )
+                else
+                  ...filteredCompleted.map((order) {
+                    final servicePay = order.finalPay ?? order.estimatedPay;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${order.requestId} · ${order.apartmentName} · Door [${order.doorNumber}]',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Owner: ${order.ownerName} · Baiya: ${order.assignedBaiyaName ?? 'Helper'} (₹$servicePay)',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFAF5FF),
+                              borderRadius: BorderRadius.circular(8),
+                              border:
+                                  Border.all(color: const Color(0xFFD8B4FE)),
+                            ),
+                            child: Text(
+                              '+₹${order.platformFee} Fee',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF7E22CE),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _reportTypeChip(String key, String label) {
+    final selected = _adminReportType == key;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+          color: selected ? Colors.white : const Color(0xFF334155),
+        ),
+      ),
+      selected: selected,
+      selectedColor: const Color(0xFF2563EB),
+      onSelected: (_) => setState(() => _adminReportType = key),
+    );
+  }
+
+  /// AI Dynamic Pricing & Platform Fee Configurator
   Widget _buildAiPricingConfigSection() {
     return ListView(
       padding: const EdgeInsets.all(16),

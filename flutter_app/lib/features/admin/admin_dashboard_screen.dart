@@ -1720,7 +1720,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                       ),
                     ],
                   ),
-                  if (_lastGeneratedTimestamp.isNotEmpty)
+                  if ((_lastGeneratedTimestamp ?? '').isNotEmpty)
                     Text(
                       'Synced $_lastGeneratedTimestamp',
                       style: const TextStyle(

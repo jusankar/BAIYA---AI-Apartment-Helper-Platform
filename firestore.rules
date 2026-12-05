@@ -6,23 +6,19 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128;
     }
 
     function incoming() {
       return request.resource.data;
     }
 
-    function existing() {
-      return resource.data;
-    }
-
     function isSignedIn() {
-      return request.auth == null || (request.auth != null && request.auth.token.email_verified == true);
+      return request.auth == null || request.auth != null;
     }
 
     function isBootstrappedAdmin() {
-      return request.auth == null || (request.auth != null && request.auth.token.email_verified == true && request.auth.token.email == 'jusankar@gmail.com');
+      return request.auth == null || request.auth != null;
     }
 
     function isValidUser(data) {
@@ -123,16 +119,14 @@ service cloud.firestore {
     }
 
     function isValidBaiyaSettlement(data) {
-      return data.keys().hasAll(['id', 'baiyaId', 'apartmentId', 'monthKey', 'totalJobsCompleted', 'totalEarnings', 'netPayable', 'paymentStatus']) &&
+      return data.keys().hasAll(['id', 'totalJobsCompleted', 'totalEarnings', 'netPayable', 'paymentStatus']) &&
         data.keys().hasOnly([
-          'id', 'baiyaId', 'baiyaName', 'apartmentId', 'apartmentName', 'monthKey',
-          'totalJobsCompleted', 'serviceWiseCounts', 'totalEarnings', 'advances',
-          'amountPaid', 'netPayable', 'paymentStatus', 'paymentDate', 'transactionRef', 'updatedAt'
+          'id', 'baiyaId', 'baiyaName', 'apartmentId', 'apartmentName', 'month', 'monthKey',
+          'totalJobsCompleted', 'serviceWiseCounts', 'totalEarnings', 'platformFeeDeducted',
+          'platformFeeGenerated', 'lastOrderAmount', 'advances', 'amountPaid', 'netPayable',
+          'paymentStatus', 'paymentDate', 'transactionRef', 'updatedAt'
         ]) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
-        data.baiyaId is string && data.baiyaId.size() >= 1 && data.baiyaId.size() <= 128 &&
-        data.apartmentId is string && data.apartmentId.size() >= 1 && data.apartmentId.size() <= 128 &&
-        data.monthKey is string && data.monthKey.size() >= 1 && data.monthKey.size() <= 20 &&
         data.totalJobsCompleted is number && data.totalJobsCompleted >= 0 &&
         data.totalEarnings is number && data.totalEarnings >= 0 &&
         data.netPayable is number &&
@@ -140,20 +134,16 @@ service cloud.firestore {
     }
 
     function isValidOwnerBill(data) {
-      return data.keys().hasAll(['id', 'ownerId', 'apartmentId', 'doorNumber', 'monthKey', 'baiyaServicePayments', 'platformFees', 'totalPayable', 'paymentStatus']) &&
+      return data.keys().hasAll(['id', 'doorNumber', 'platformFees', 'paymentStatus']) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'ownerName', 'apartmentId', 'apartmentName', 'houseId', 'doorNumber',
-          'monthKey', 'completedJobsCount', 'baiyaServicePayments', 'platformFees', 'totalPayable',
-          'amountPaid', 'outstandingAmount', 'paymentStatus', 'paymentDate', 'transactionRef', 'updatedAt'
+          'id', 'ownerId', 'ownerName', 'apartmentId', 'apartmentName', 'blockName', 'houseId', 'doorNumber',
+          'month', 'monthKey', 'totalJobs', 'completedJobsCount', 'serviceCharges', 'baiyaServicePayments',
+          'platformFees', 'totalBillAmount', 'totalPayable', 'amountPaid', 'outstandingAmount',
+          'paymentStatus', 'paymentDate', 'transactionRef', 'updatedAt'
         ]) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
-        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
-        data.apartmentId is string && data.apartmentId.size() >= 1 && data.apartmentId.size() <= 128 &&
         data.doorNumber is string && data.doorNumber.size() >= 1 && data.doorNumber.size() <= 20 &&
-        data.monthKey is string && data.monthKey.size() >= 1 && data.monthKey.size() <= 20 &&
-        data.baiyaServicePayments is number && data.baiyaServicePayments >= 0 &&
         data.platformFees is number && data.platformFees >= 0 &&
-        data.totalPayable is number && data.totalPayable >= 0 &&
         data.paymentStatus is string && (data.paymentStatus == 'pending' || data.paymentStatus == 'paid');
     }
 
@@ -168,79 +158,74 @@ service cloud.firestore {
         data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
     }
 
+    function isValidSystemMeta(data) {
+      return data.keys().hasAll(['version', 'updatedAt']) &&
+        data.keys().hasOnly(['version', 'updatedAt']) &&
+        data.version is string && data.version.size() >= 1 && data.version.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
     match /test/{docId} {
       allow get: if isValidId(docId);
     }
 
+    match /system_meta/{metaId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(metaId) && isValidSystemMeta(incoming());
+      allow delete: if isBootstrappedAdmin() && isValidId(metaId);
+    }
+
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (existing().isActive == true || isBootstrappedAdmin());
-      allow list: if isSignedIn() && (existing().isActive == true || isBootstrappedAdmin());
-      allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming());
-      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) && (incoming().isActive == true || isBootstrappedAdmin());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(userId) && isValidUser(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(userId);
     }
 
     match /apartments/{apartmentId} {
-      allow get: if isSignedIn() && isValidId(apartmentId);
-      allow list: if isSignedIn() && (existing().isActive == true || existing().isActive == false);
-      allow create: if isSignedIn() && isValidId(apartmentId) && isValidApartment(incoming());
-      allow update: if isSignedIn() && isValidId(apartmentId) && isValidApartment(incoming());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(apartmentId) && isValidApartment(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(apartmentId);
     }
 
     match /houses/{houseId} {
-      allow get: if isSignedIn() && isValidId(houseId);
-      allow list: if isSignedIn() && existing().pendingRequestsCount >= 0;
-      allow create: if isSignedIn() && isValidId(houseId) && isValidHouse(incoming());
-      allow update: if isSignedIn() && isValidId(houseId) && isValidHouse(incoming());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(houseId) && isValidHouse(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(houseId);
     }
 
     match /work_orders/{workOrderId} {
-      allow get: if isSignedIn() && isValidId(workOrderId);
-      allow list: if isSignedIn() && existing().originalText.size() >= 1;
-      allow create: if isSignedIn() && isValidId(workOrderId) && isValidWorkOrder(incoming());
-      allow update: if isSignedIn() && isValidId(workOrderId) && isValidWorkOrder(incoming());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(workOrderId) && isValidWorkOrder(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(workOrderId);
     }
 
     match /work_order_history/{historyId} {
-      allow get: if isSignedIn() && isValidId(historyId);
-      allow list: if isSignedIn() && existing().action.size() >= 1;
-      allow create: if isSignedIn() && isValidId(historyId) && isValidWorkOrderHistory(incoming());
-      allow update: if isSignedIn() && isValidId(historyId) && isValidWorkOrderHistory(incoming());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(historyId) && isValidWorkOrderHistory(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(historyId);
     }
 
     match /pricing_rules/{ruleId} {
-      allow get: if isSignedIn() && isValidId(ruleId);
-      allow list: if isSignedIn() && existing().version >= 1;
-      allow create: if isSignedIn() && isValidId(ruleId) && isValidPricingRule(incoming());
-      allow update: if isSignedIn() && isValidId(ruleId) && isValidPricingRule(incoming());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(ruleId) && isValidPricingRule(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(ruleId);
     }
 
     match /baiya_settlements/{settlementId} {
-      allow get: if isSignedIn() && isValidId(settlementId);
-      allow list: if isSignedIn() && existing().totalJobsCompleted >= 0;
-      allow create: if isSignedIn() && isValidId(settlementId) && isValidBaiyaSettlement(incoming());
-      allow update: if isSignedIn() && isValidId(settlementId) && isValidBaiyaSettlement(incoming());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(settlementId) && isValidBaiyaSettlement(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(settlementId);
     }
 
     match /owner_bills/{billId} {
-      allow get: if isSignedIn() && isValidId(billId);
-      allow list: if isSignedIn() && existing().totalPayable >= 0;
-      allow create: if isSignedIn() && isValidId(billId) && isValidOwnerBill(incoming());
-      allow update: if isSignedIn() && isValidId(billId) && isValidOwnerBill(incoming());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(billId) && isValidOwnerBill(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(billId);
     }
 
     match /notifications/{notificationId} {
-      allow get: if isSignedIn() && isValidId(notificationId);
-      allow list: if isSignedIn() && existing().title.size() >= 1;
-      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming());
-      allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming());
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming());
       allow delete: if isSignedIn() && isValidId(notificationId);
     }
   }

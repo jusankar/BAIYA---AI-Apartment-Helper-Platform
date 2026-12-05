@@ -175,7 +175,12 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
         initialData: repo.currentWorkOrders,
         builder: (context, orderSnap) {
           final allOrders = (orderSnap.data ?? repo.currentWorkOrders)
-              .where((o) => o.apartmentId == aptId)
+              .where((o) => repo.matchesApartment(
+                    itemApartmentId: o.apartmentId,
+                    itemApartmentName: o.apartmentName,
+                    userApartmentId: aptId,
+                    userApartmentName: aptName,
+                  ))
               .toList();
           if (_selectedTabIndex == 0) {
             return _buildDoorGridTab(repo, aptId, aptName, allOrders);

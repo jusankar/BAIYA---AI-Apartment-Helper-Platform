@@ -217,17 +217,82 @@ class BaiyaFirestoreRepository {
     yield* _ordersCtrl.stream;
   }
 
-  ApartmentModel? getApartmentById(String apartmentId) {
-    if (apartmentId.isEmpty) return _apartments.isNotEmpty ? _apartments.first : null;
-    for (final a in _apartments) {
-      if (a.id == apartmentId) return a;
+  ApartmentModel? getApartmentById(String apartmentId, {String? apartmentName}) {
+    if (apartmentId.isNotEmpty) {
+      for (final a in _apartments) {
+        if (a.id == apartmentId) return a;
+      }
+    }
+    if (apartmentName != null && apartmentName.trim().isNotEmpty) {
+      final targetName = apartmentName.trim().toLowerCase();
+      for (final a in _apartments) {
+        if (a.name.trim().toLowerCase() == targetName) return a;
+      }
     }
     return _apartments.isNotEmpty ? _apartments.first : null;
   }
 
-  List<HouseUnitModel> getHousesForApartment(String apartmentId) {
-    if (apartmentId.isEmpty) return [];
-    final list = _houses.where((h) => h.apartmentId == apartmentId).toList();
+  /// Resilient apartment matcher across Admin, Owner, and Baiya apps:
+  /// Matches by exact apartmentId, OR by case-insensitive apartmentName,
+  /// OR when only a single apartment exists in the database.
+  bool matchesApartment({
+    required String itemApartmentId,
+    String itemApartmentName = '',
+    String? userApartmentId,
+    String? userApartmentName,
+  }) {
+    final cleanUserAptId = (userApartmentId ?? '').trim();
+    final cleanUserAptName = (userApartmentName ?? '').trim().toLowerCase();
+    final cleanItemAptId = itemApartmentId.trim();
+    final cleanItemAptName = itemApartmentName.trim().toLowerCase();
+
+    if (cleanUserAptId.isEmpty && cleanUserAptName.isEmpty) {
+      return true;
+    }
+    if (cleanUserAptId.isNotEmpty && cleanItemAptId == cleanUserAptId) {
+      return true;
+    }
+    if (cleanUserAptName.isNotEmpty &&
+        cleanItemAptName.isNotEmpty &&
+        cleanItemAptName == cleanUserAptName) {
+      return true;
+    }
+    // Resolve via live apartments collection if an apartment was recreated with the same name
+    final resolvedUserApt = getApartmentById(
+      cleanUserAptId,
+      apartmentName: userApartmentName,
+    );
+    if (resolvedUserApt != null) {
+      if (cleanItemAptId == resolvedUserApt.id) return true;
+      if (cleanItemAptName.isNotEmpty &&
+          cleanItemAptName == resolvedUserApt.name.trim().toLowerCase()) {
+        return true;
+      }
+    }
+    if (_apartments.length == 1) {
+      return true;
+    }
+    return false;
+  }
+
+  List<HouseUnitModel> getHousesForApartment(
+    String apartmentId, {
+    String? apartmentName,
+  }) {
+    if (apartmentId.isEmpty && (apartmentName == null || apartmentName.isEmpty)) {
+      if (_apartments.length == 1) {
+        return getHousesForApartment(_apartments.first.id);
+      }
+      return List.from(_houses);
+    }
+    final list = _houses
+        .where((h) => matchesApartment(
+              itemApartmentId: h.apartmentId,
+              itemApartmentName: h.apartmentName,
+              userApartmentId: apartmentId,
+              userApartmentName: apartmentName,
+            ))
+        .toList();
     list.sort((a, b) {
       final blockCmp = a.floorOrder.compareTo(b.floorOrder);
       if (blockCmp != 0) return blockCmp;
@@ -251,6 +316,52 @@ class BaiyaFirestoreRepository {
     return getHousesForApartment(apartmentId)
         .where((h) => h.floorName == blockName)
         .toList();
+  }
+
+  /// Wipes all Apartments, Houses, Work Orders, Settlements, Bills, and non-Admin Users from Firestore
+  Future<void> clearAllDatabaseData() async {
+    final collectionsToClear = [
+      'apartments',
+      'houses',
+      'work_orders',
+      'work_order_history',
+      'baiya_settlements',
+      'owner_bills',
+      'notifications',
+    ];
+    for (final col in collectionsToClear) {
+      try {
+        final snap = await _db.collection(col).get();
+        for (final doc in snap.docs) {
+          await doc.reference.delete();
+        }
+      } catch (e) {
+        debugPrint('Clear collection $col notice: $e');
+      }
+    }
+    try {
+      final userSnap = await _db.collection('users').get();
+      for (final doc in userSnap.docs) {
+        if (doc.id != bootstrapAdminAccount.uid) {
+          await doc.reference.delete();
+        }
+      }
+      await _db
+          .collection('users')
+          .doc(bootstrapAdminAccount.uid)
+          .set(bootstrapAdminAccount.toMap(), SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('Clear users notice: $e');
+    }
+
+    _apartments = [];
+    _houses = [];
+    _workOrders = [];
+    _accounts = [bootstrapAdminAccount];
+    _apartmentsCtrl.add(_apartments);
+    _housesCtrl.add(_houses);
+    _ordersCtrl.add(_workOrders);
+    _accountsCtrl.add(_accounts);
   }
 
   /// Create a new Apartment in Firestore
@@ -556,13 +667,23 @@ class BaiyaFirestoreRepository {
     await _db.collection('users').doc(uid).delete();
   }
 
-  HouseUnitModel? getHouseByDoor(String doorNumber, {String? apartmentId}) {
+  HouseUnitModel? getHouseByDoor(
+    String doorNumber, {
+    String? apartmentId,
+    String? apartmentName,
+  }) {
     final cleanDoor = doorNumber.trim().toUpperCase();
     if (cleanDoor.isEmpty) return null;
-    if (apartmentId != null && apartmentId.isNotEmpty) {
+    if ((apartmentId != null && apartmentId.isNotEmpty) ||
+        (apartmentName != null && apartmentName.isNotEmpty)) {
       final match = _houses
           .where((h) =>
-              h.apartmentId == apartmentId &&
+              matchesApartment(
+                itemApartmentId: h.apartmentId,
+                itemApartmentName: h.apartmentName,
+                userApartmentId: apartmentId,
+                userApartmentName: apartmentName,
+              ) &&
               h.doorNumber.toUpperCase() == cleanDoor)
           .toList();
       if (match.isNotEmpty) return match.first;
@@ -576,13 +697,21 @@ class BaiyaFirestoreRepository {
   List<WorkOrderModel> getOrdersForDoor(
     String doorNumber, {
     String? apartmentId,
+    String? apartmentName,
   }) {
     final cleanDoor = doorNumber.trim().toUpperCase();
     if (cleanDoor.isEmpty) return [];
     return _workOrders.where((o) {
       final doorMatch = o.doorNumber.toUpperCase() == cleanDoor;
-      if (apartmentId != null && apartmentId.isNotEmpty) {
-        return doorMatch && o.apartmentId == apartmentId;
+      if ((apartmentId != null && apartmentId.isNotEmpty) ||
+          (apartmentName != null && apartmentName.isNotEmpty)) {
+        return doorMatch &&
+            matchesApartment(
+              itemApartmentId: o.apartmentId,
+              itemApartmentName: o.apartmentName,
+              userApartmentId: apartmentId,
+              userApartmentName: apartmentName,
+            );
       }
       return doorMatch;
     }).toList();
@@ -694,7 +823,11 @@ class BaiyaFirestoreRepository {
       final h = _houses[i];
       final matchesApt = apartmentId == null ||
           apartmentId.isEmpty ||
-          h.apartmentId == apartmentId;
+          matchesApartment(
+            itemApartmentId: h.apartmentId,
+            itemApartmentName: h.apartmentName,
+            userApartmentId: apartmentId,
+          );
       if (matchesApt &&
           h.doorNumber.toUpperCase() == doorNumber.toUpperCase()) {
         final updated = h.copyWith(
@@ -1047,17 +1180,51 @@ class BaiyaFirestoreRepository {
     final now = DateTime.now();
     final docId = 'wo_${now.millisecondsSinceEpoch}';
     final reqNum = 1000 + _workOrders.length + 1;
-    final house = getHouseByDoor(doorNumber, apartmentId: apartmentId);
-    final apt = getApartmentById(apartmentId);
-    final resolvedAptName =
-        apartmentName ?? house?.apartmentName ?? apt?.name ?? '';
-    final resolvedBlock = blockName ?? house?.floorName ?? '';
+
+    // Resolve canonical apartment & house unit so cross-app sync always matches
+    final apt = getApartmentById(apartmentId, apartmentName: apartmentName);
+    final resolvedAptId = (apt?.id.isNotEmpty == true)
+        ? apt!.id
+        : (apartmentId.trim().isNotEmpty ? apartmentId.trim() : 'apt_default');
+    final house = getHouseByDoor(
+      doorNumber,
+      apartmentId: resolvedAptId,
+      apartmentName: apartmentName ?? apt?.name,
+    );
+    final resolvedAptName = (apt?.name.isNotEmpty == true)
+        ? apt!.name
+        : (apartmentName?.trim().isNotEmpty == true
+            ? apartmentName!.trim()
+            : (house?.apartmentName ?? 'Apartment'));
+    final resolvedDoor = doorNumber.trim().isNotEmpty
+        ? doorNumber.trim().toUpperCase()
+        : (house?.doorNumber ?? '101');
+    final resolvedBlock = (blockName?.trim().isNotEmpty == true)
+        ? blockName!.trim()
+        : (house?.floorName ?? 'Block A');
+    final resolvedHouseId = (house?.id.isNotEmpty == true)
+        ? house!.id
+        : (houseId.trim().isNotEmpty
+            ? houseId.trim()
+            : 'house_${resolvedAptId}_$resolvedDoor');
+    final resolvedOwnerId =
+        ownerId.trim().isNotEmpty ? ownerId.trim() : 'owner_$resolvedDoor';
+    final resolvedOwnerName =
+        ownerName.trim().isNotEmpty ? ownerName.trim() : 'Owner ($resolvedDoor)';
+
     final cleanText = text.trim();
     final formattedTime = DateFormat('MMM d, h:mm a').format(now);
 
     // Find the preferred language of the Baiya assigned to this apartment (defaults to Hindi)
     final apartmentBaiyas = _accounts
-        .where((a) => a.role == 'baiya' && a.apartmentId == apartmentId)
+        .where((a) =>
+            a.role == 'baiya' &&
+            matchesApartment(
+              itemApartmentId: a.apartmentId ?? '',
+              itemApartmentName: a.apartmentName,
+              userApartmentId: resolvedAptId,
+              userApartmentName: resolvedAptName,
+            ))
         .toList();
     final defaultTargetLang = apartmentBaiyas.isNotEmpty
         ? apartmentBaiyas.first.preferredLanguage
@@ -1079,13 +1246,13 @@ class BaiyaFirestoreRepository {
     final newOrder = WorkOrderModel(
       id: docId,
       requestId: 'REQ-$reqNum',
-      apartmentId: apartmentId,
+      apartmentId: resolvedAptId,
       apartmentName: resolvedAptName,
       blockName: resolvedBlock,
-      houseId: houseId,
-      doorNumber: doorNumber,
-      ownerId: ownerId,
-      ownerName: ownerName,
+      houseId: resolvedHouseId,
+      doorNumber: resolvedDoor,
+      ownerId: resolvedOwnerId,
+      ownerName: resolvedOwnerName,
       originalText: nativeOriginalText,
       originalLanguage: originalLanguage,
       translatedText: translatedForBaiya,
@@ -1101,7 +1268,7 @@ class BaiyaFirestoreRepository {
     _ordersCtrl.add(_workOrders);
 
     await _db.collection('work_orders').doc(docId).set(newOrder.toMap());
-    await _recalculateDoorStatus(doorNumber, apartmentId: apartmentId);
+    await _recalculateDoorStatus(resolvedDoor, apartmentId: resolvedAptId);
   }
 }
 

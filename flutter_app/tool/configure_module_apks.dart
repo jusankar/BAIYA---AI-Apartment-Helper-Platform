@@ -119,6 +119,7 @@ void main() async {
   }
 
   // 2. Update AndroidManifest.xml to use @string/app_name for android:label
+  //    and ensure INTERNET and RECORD_AUDIO permissions exist for release APKs.
   final manifestFile = File('android/app/src/main/AndroidManifest.xml');
   if (manifestFile.existsSync()) {
     var manifest = manifestFile.readAsStringSync();
@@ -126,11 +127,23 @@ void main() async {
     if (labelRegex.hasMatch(manifest)) {
       manifest =
           manifest.replaceFirst(labelRegex, 'android:label="@string/app_name"');
-      manifestFile.writeAsStringSync(manifest);
-      stdout.writeln(
-        ' [OK] Updated AndroidManifest.xml label to @string/app_name',
+    }
+    if (!manifest.contains('android.permission.INTERNET')) {
+      manifest = manifest.replaceFirst(
+        '<application',
+        '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
       );
     }
+    if (!manifest.contains('android.permission.RECORD_AUDIO')) {
+      manifest = manifest.replaceFirst(
+        '<application',
+        '<uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application',
+      );
+    }
+    manifestFile.writeAsStringSync(manifest);
+    stdout.writeln(
+      ' [OK] Updated AndroidManifest.xml (@string/app_name + INTERNET & RECORD_AUDIO permissions)',
+    );
   }
 
   // 3. Configure productFlavors (baiya, owner, admin) in android/app/build.gradle or build.gradle.kts

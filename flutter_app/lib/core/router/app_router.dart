@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../data/repositories/auth_repository.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/baiya/baiya_grid_dashboard.dart';
 import '../../features/baiya/door_tasks_list_screen.dart';
@@ -10,8 +10,20 @@ import '../../features/admin/admin_dashboard_screen.dart';
 import '../../features/admin/dynamic_pricing_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final savedUser = ref.read(loggedInUserProvider);
+  String startRoute = '/login';
+  if (savedUser != null) {
+    if (savedUser.role == 'admin') {
+      startRoute = '/admin';
+    } else if (savedUser.role == 'baiya') {
+      startRoute = '/baiya';
+    } else {
+      startRoute = '/owner';
+    }
+  }
+
   return GoRouter(
-    initialLocation: '/login',
+    initialLocation: startRoute,
     routes: [
       GoRoute(
         path: '/login',

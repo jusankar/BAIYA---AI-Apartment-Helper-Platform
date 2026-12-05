@@ -1,47 +1,61 @@
-# BAIYA — Native Flutter Mobile Application (Android & iOS) Setup & Deployment Guide
+# BAIYA — Separate Module APKs (`Baiya`, `Owner`, `Admin`), Custom Unified-Theme Icons & Build Guide
 
-## 1. Prerequisites
-- Flutter SDK `>= 3.24.0` (Dart `>= 3.4.0`)
-- Android Studio / Xcode for native mobile compilation
-- Firebase CLI (`npm install -g firebase-tools`) and FlutterFire CLI (`dart pub global activate flutterfire_cli`)
+## 1. Module Color Themes & App Names
+Each module has its own APK entry point, distinct color palette, and unified apartment-emblem launcher icon:
+1. **Baiya** (`lib/main_baiya.dart`)
+   - **App Name**: `Baiya`
+   - **Module Color**: Deep Emerald Teal (`#047857`)
+   - **Launcher Icon**: Emerald Teal Apartment Emblem + Helper Badge (`B`)
+2. **Owner** (`lib/main_owner.dart`)
+   - **App Name**: `Owner`
+   - **Module Color**: Royal Indigo Blue (`#1D4ED8`)
+   - **Launcher Icon**: Royal Blue Apartment Emblem + Resident Voice Badge (`O`)
+3. **Admin** (`lib/main_admin.dart`)
+   - **App Name**: `Admin`
+   - **Module Color**: Deep Royal Purple (`#5B21B6`)
+   - **Launcher Icon**: Royal Purple Apartment Emblem + Admin Shield Badge (`A`)
 
-## 2. Configure Firebase for Android & iOS
-```bash
-cd flutter_app
-flutterfire configure --project=exalted-scion-kmln4
+---
+
+## 2. Generate the 3 Android App Icons & Configure APK Flavors
+Run the included pure-Dart setup script once from your `flutter_app` directory:
+```powershell
+cd C:\Projects\BAIYA---AI-Apartment-Helper-Platform\flutter_app
+dart run tool/configure_module_apks.dart
 ```
-This registers the Android (`google-services.json`) and iOS (`GoogleService-Info.plist`) applications and generates `lib/firebase_options.dart`.
+This automatically:
+- Replaces the default Flutter icon with the new unified-theme Apartment Emblem icons in Emerald Teal (`Baiya`), Royal Blue (`Owner`), and Deep Purple (`Admin`).
+- Configures 3 Android product flavors (`baiya`, `owner`, `admin`) with separate package IDs (`.baiya`, `.owner`, `.admin`) so all 3 APKs can be installed side-by-side on the same phone.
 
-## 3. Deploy Firestore Security Rules & Cloud Functions
-```bash
-firebase deploy --only firestore:rules
-firebase functions:secrets:set GEMINI_API_KEY
-firebase deploy --only functions
+---
+
+## 3. Run or Build Each Module APK
+
+### Option A: Run Directly on Connected Android Device (`c2badf08`)
+```powershell
+# Run Baiya App (Emerald Teal)
+flutter run -d c2badf08 -t lib/main_baiya.dart
+
+# Run Owner App (Royal Blue)
+flutter run -d c2badf08 -t lib/main_owner.dart
+
+# Run Admin App (Deep Purple)
+flutter run -d c2badf08 -t lib/main_admin.dart
 ```
 
-## 4. Android Permissions (`android/app/src/main/AndroidManifest.xml`)
-Add microphone and active-session GPS permissions:
-```xml
-<uses-permission android:name="android.permission.INTERNET"/>
-<uses-permission android:name="android.permission.RECORD_AUDIO"/>
-<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-```
+### Option B: Build 3 Separate Installable APKs (with separate icons & app names)
+After running `dart run tool/configure_module_apks.dart`:
+```powershell
+# 1. Build "Baiya" APK
+flutter build apk --release --flavor baiya -t lib/main_baiya.dart
 
-## 5. iOS Permissions (`ios/Runner/Info.plist`)
-```xml
-<key>NSMicrophoneUsageDescription</key>
-<string>BAIYA uses the microphone so House Owners can record voice requests in their spoken language.</string>
-<key>NSLocationWhenInUseUsageDescription</key>
-<string>BAIYA measures work travel distance only during an active work session.</string>
-```
+# 2. Build "Owner" APK
+flutter build apk --release --flavor owner -t lib/main_owner.dart
 
-## 6. Build Production Android APK / AAB & iOS IPA
-```bash
-# Build Android Release APK & Google Play App Bundle (AAB)
-flutter build apk --release
-flutter build appbundle --release
-
-# Build iOS Release Archive
-flutter build ipa --release
+# 3. Build "Admin" APK
+flutter build apk --release --flavor admin -t lib/main_admin.dart
 ```
+The 3 APKs will be generated in `build/app/outputs/flutter-apk/`:
+- `app-baiya-release.apk` (Installed name: **Baiya**, Emerald Teal icon)
+- `app-owner-release.apk` (Installed name: **Owner**, Royal Blue icon)
+- `app-admin-release.apk` (Installed name: **Admin**, Deep Purple icon)

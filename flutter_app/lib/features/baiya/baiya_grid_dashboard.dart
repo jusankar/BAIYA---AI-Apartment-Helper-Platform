@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/config/app_module_config.dart';
 import '../../core/services/pdf_report_service.dart';
 import '../../core/services/voice_audio_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -105,32 +106,52 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     final aptName = currentUser?.apartmentName.isNotEmpty == true
         ? currentUser!.apartmentName
         : (repo.getApartmentById(aptId)?.name ?? 'Apartment');
+    const moduleColor = BaiyaAppTheme.baiyaBrandColor; // Emerald Teal (#047857)
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppModuleConfig.softBackground(AppModuleType.baiya),
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        backgroundColor: moduleColor,
+        foregroundColor: Colors.white,
+        title: Row(
           children: [
-            Text(
-              _selectedTabIndex == 0
-                  ? '$aptName · Baiya Door Grid'
-                  : _selectedTabIndex == 1
-                      ? '$aptName · Active Requests'
-                      : _selectedTabIndex == 2
-                          ? '$aptName · Work Done (Paginated)'
-                          : _selectedTabIndex == 3
-                              ? '$aptName · Monthly Income Report'
-                              : 'Baiya Profile & Voice Settings',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+            const ModuleBrandIcon(
+              module: AppModuleType.baiya,
+              size: 34,
             ),
-            Text(
-              '${currentUser?.name ?? 'Baiya'} · Apartment: $aptName · Voice: $baiyaLang',
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: Color(0xFF64748B),
-                fontWeight: FontWeight.w500,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _selectedTabIndex == 0
+                        ? 'Baiya · $aptName Door Grid'
+                        : _selectedTabIndex == 1
+                            ? 'Baiya · Active Requests'
+                            : _selectedTabIndex == 2
+                                ? 'Baiya · Work Done'
+                                : _selectedTabIndex == 3
+                                    ? 'Baiya · Monthly Income Report'
+                                    : 'Baiya · Voice Settings',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Text(
+                    '${currentUser?.name ?? 'Baiya'} · $aptName · Voice: $baiyaLang',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Color(0xFFD1FAE5),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -138,7 +159,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
         actions: [
           IconButton(
             tooltip: 'Logout',
-            icon: const Icon(Icons.logout_rounded),
+            icon: const Icon(Icons.logout_rounded, color: Colors.white),
             onPressed: () async {
               await _voiceService.stop();
               await ref.read(authRepositoryProvider).signOut();
@@ -178,7 +199,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
         onTap: (index) => setState(() => _selectedTabIndex = index),
         type: BottomNavigationBarType.fixed,
         backgroundColor: Colors.white,
-        selectedItemColor: const Color(0xFF0F172A),
+        selectedItemColor: moduleColor,
         unselectedItemColor: const Color(0xFF64748B),
         selectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w800,
@@ -1454,8 +1475,11 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                     onSelected: (_) async {
                       if (currentUser != null) {
                         await repo.updateUserLanguage(currentUser.uid, lang);
-                        ref.read(loggedInUserProvider.notifier).state =
-                            currentUser.copyWith(preferredLanguage: lang);
+                        await ref
+                            .read(authRepositoryProvider)
+                            .updatePersistedUser(
+                              currentUser.copyWith(preferredLanguage: lang),
+                            );
                       }
                     },
                   );

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/config/app_module_config.dart';
 import '../../core/services/pdf_report_service.dart';
 import '../../core/services/translation_service.dart';
 import '../../core/services/voice_audio_service.dart';
@@ -374,27 +375,47 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     final activeSpeakLang =
         _speakingLanguageOverride ?? currentUser?.preferredLanguage ?? 'Tamil';
 
+    const moduleColor = BaiyaAppTheme.ownerBrandColor; // Royal Indigo Blue (#1D4ED8)
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppModuleConfig.softBackground(AppModuleType.owner),
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        backgroundColor: moduleColor,
+        foregroundColor: Colors.white,
+        title: Row(
           children: [
-            Text(
-              _selectedTabIndex == 0
-                  ? '$blockName · Door [$doorNumber] · New Request'
-                  : _selectedTabIndex == 1
-                      ? '$blockName · Door [$doorNumber] · My Requests'
-                      : '$blockName · Door [$doorNumber] · Monthly Expense Report',
-              style:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+            const ModuleBrandIcon(
+              module: AppModuleType.owner,
+              size: 34,
             ),
-            Text(
-              '$ownerName · $apartmentName ($blockName · [$doorNumber])',
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: Color(0xFF64748B),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _selectedTabIndex == 0
+                        ? 'Owner · Door [$doorNumber] · New Request'
+                        : _selectedTabIndex == 1
+                            ? 'Owner · Door [$doorNumber] · My Requests'
+                            : 'Owner · Door [$doorNumber] · Expense Report',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Text(
+                    '$ownerName · $apartmentName ($blockName · [$doorNumber])',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Color(0xFFDBEAFE),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -402,7 +423,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         actions: [
           IconButton(
             tooltip: 'Logout',
-            icon: const Icon(Icons.logout_rounded),
+            icon: const Icon(Icons.logout_rounded, color: Colors.white),
             onPressed: () async {
               await _voiceService.stopListening();
               await _voiceService.stop();
@@ -453,7 +474,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
         onTap: (index) => setState(() => _selectedTabIndex = index),
         type: BottomNavigationBarType.fixed,
         backgroundColor: Colors.white,
-        selectedItemColor: const Color(0xFF0F172A),
+        selectedItemColor: moduleColor,
         unselectedItemColor: const Color(0xFF64748B),
         selectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w800,

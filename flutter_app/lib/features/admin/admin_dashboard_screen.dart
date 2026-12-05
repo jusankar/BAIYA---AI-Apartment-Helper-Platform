@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/config/app_module_config.dart';
 import '../../core/services/pdf_report_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/work_order_model.dart';
@@ -283,19 +284,38 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(firestoreRepositoryProvider);
+    const moduleColor = BaiyaAppTheme.adminBrandColor; // Deep Royal Purple (#5B21B6)
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppModuleConfig.softBackground(AppModuleType.admin),
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: Text(
-          _sectionTitle(_selectedBottomIndex),
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        backgroundColor: moduleColor,
+        foregroundColor: Colors.white,
+        title: Row(
+          children: [
+            const ModuleBrandIcon(
+              module: AppModuleType.admin,
+              size: 34,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _sectionTitle(_selectedBottomIndex),
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15.5,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
         ),
         actions: [
           IconButton(
             tooltip: 'Logout',
-            icon: const Icon(Icons.logout_rounded),
+            icon: const Icon(Icons.logout_rounded, color: Colors.white),
             onPressed: () async {
               await ref.read(authRepositoryProvider).signOut();
               if (context.mounted) {
@@ -355,7 +375,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         onTap: (index) => setState(() => _selectedBottomIndex = index),
         type: BottomNavigationBarType.fixed,
         backgroundColor: Colors.white,
-        selectedItemColor: const Color(0xFF0F172A),
+        selectedItemColor: moduleColor,
         unselectedItemColor: const Color(0xFF64748B),
         selectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w800,

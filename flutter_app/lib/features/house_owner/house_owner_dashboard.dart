@@ -39,6 +39,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
 
   String? _speakingLanguageOverride;
   String _requestFilter = 'all'; // 'all' | 'not_started' | 'active' | 'completed'
+  String _selectedMonthFilter = 'ALL'; // 'ALL' or month abbreviation e.g. 'Dec'
 
   static const List<String> _ownerLanguages = [
     'Tamil',
@@ -384,7 +385,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
                   ? '$blockName · Door [$doorNumber] · New Request'
                   : _selectedTabIndex == 1
                       ? '$blockName · Door [$doorNumber] · My Requests'
-                      : '$blockName · Door [$doorNumber] · Monthly Bill',
+                      : '$blockName · Door [$doorNumber] · Monthly Expense Report',
               style:
                   const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
             ),
@@ -435,7 +436,7 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
           } else if (_selectedTabIndex == 1) {
             return _buildMyRequestsTab(myOrders, activeSpeakLang);
           } else {
-            return _buildMonthlyBillsTab(
+            return _buildMonthlyExpenseReportTab(
               myOrders,
               apartmentName,
               blockName,
@@ -471,8 +472,8 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             label: 'My Requests',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.receipt_long_rounded),
-            label: 'Monthly Bill',
+            icon: Icon(Icons.assessment_rounded),
+            label: 'Report',
           ),
         ],
       ),
@@ -1133,8 +1134,31 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     );
   }
 
-  /// TAB 2: Monthly Bill Summary from Database
-  Widget _buildMonthlyBillsTab(
+  String _extractMonthLabel(WorkOrderModel order) {
+    final raw = (order.completedAt ?? order.createdAt).trim();
+    if (raw.length >= 3) {
+      final prefix = raw.substring(0, 3);
+      const validMonths = {
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      };
+      if (validMonths.contains(prefix)) return prefix;
+    }
+    return 'Current';
+  }
+
+  /// TAB 2 (Report): Monthly Expense Report for House Owner from Database
+  Widget _buildMonthlyExpenseReportTab(
     List<WorkOrderModel> myOrders,
     String apartmentName,
     String blockName,
@@ -1142,17 +1166,137 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
     String ownerName,
     String preferredLang,
   ) {
-    final completed = myOrders.where((o) => o.status == 'completed').toList();
+    final allCompleted =
+        myOrders.where((o) => o.status == 'completed').toList();
+
+    final availableMonths = <String>{'ALL'};
+    for (final o in allCompleted) {
+      availableMonths.add(_extractMonthLabel(o));
+    }
+    if (!availableMonths.contains(_selectedMonthFilter)) {
+      _selectedMonthFilter = 'ALL';
+    }
+
+    final completed = _selectedMonthFilter == 'ALL'
+        ? allCompleted
+        : allCompleted
+            .where((o) => _extractMonthLabel(o) == _selectedMonthFilter)
+            .toList();
+
+    final pendingOrActive = myOrders
+        .where((o) =>
+            o.status == 'new' ||
+            o.status == 'in_progress' ||
+            o.status == 'paused')
+        .toList();
+
     final baiyaTotal = completed.fold<int>(
       0,
       (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
     );
-    final platformTotal = completed.length * 5;
+    final platformTotal = completed.fold<int>(
+      0,
+      (sum, o) => sum + o.platformFee,
+    );
     final grandTotal = baiyaTotal + platformTotal;
+
+    final estimatedPendingTotal = pendingOrActive.fold<int>(
+      0,
+      (sum, o) => sum + o.estimatedPay + o.platformFee,
+    );
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // Month Filter Bar
+        Container(
+          padding: const EdgeInsets.all(14),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.assessment_rounded,
+                        color: Color(0xFF0F172A),
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Owner Monthly Expense Report',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFF86EFAC)),
+                    ),
+                    child: Text(
+                      _selectedMonthFilter == 'ALL'
+                          ? 'All Months'
+                          : 'Month: $_selectedMonthFilter',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF166534),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: availableMonths.map((month) {
+                    final selected = _selectedMonthFilter == month;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(
+                          month == 'ALL' ? 'All Months' : '$month Month',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF0F172A),
+                        onSelected: (_) =>
+                            setState(() => _selectedMonthFilter = month),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Summary Expense Card
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -1173,17 +1317,28 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Resident: $ownerName · Completed Jobs: ${completed.length}',
+                'Owner: $ownerName · Completed Jobs: ${completed.length}',
                 style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
               ),
               const Divider(height: 24),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Baiya Service Payments:'),
+                  const Text(
+                    'Baiya Service Charges:',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFF334155),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   Text(
                     '₹$baiyaTotal',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                    ),
                   ),
                 ],
               ),
@@ -1191,25 +1346,59 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Platform Service Fees (₹5/job):'),
+                  const Text(
+                    'Platform Service Fees:',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFF334155),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   Text(
                     '₹$platformTotal',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                    ),
                   ),
                 ],
               ),
+              if (pendingOrActive.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'In-Progress / Pending (${pendingOrActive.length} jobs est.):',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    Text(
+                      '₹$estimatedPendingTotal',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFFD97706),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const Divider(height: 24),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    'Total Monthly Payable:',
+                    'Total Monthly Expense:',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                   ),
                   Text(
                     '₹$grandTotal',
                     style: const TextStyle(
-                      fontSize: 20,
+                      fontSize: 22,
                       fontWeight: FontWeight.w900,
                       color: Color(0xFF16A34A),
                     ),
@@ -1219,6 +1408,103 @@ class _HouseOwnerDashboardState extends ConsumerState<HouseOwnerDashboard> {
             ],
           ),
         ),
+        const SizedBox(height: 16),
+
+        // Itemized Expense Statement List
+        const Text(
+          'Itemized Expense Statement (Completed Services)',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: Color(0xFF0F172A),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (completed.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: const Text(
+              'No completed service expenses for the selected period yet.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xFF64748B), fontSize: 13.5),
+            ),
+          )
+        else
+          ...completed.map((order) {
+            final serviceCharge = order.finalPay ?? order.estimatedPay;
+            final totalOrderCost = serviceCharge + order.platformFee;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${order.requestId} · ${order.completedAt ?? order.createdAt}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                      Text(
+                        '₹$totalOrderCost',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    order.originalText,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Baiya (${order.assignedBaiyaName ?? 'Helper'}): ₹$serviceCharge · Fee: ₹${order.platformFee}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                      const Text(
+                        'COMPLETED',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF16A34A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
       ],
     );
   }

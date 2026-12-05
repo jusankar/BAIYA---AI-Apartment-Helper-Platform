@@ -41,7 +41,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   final _blockNameCtrl = TextEditingController();
   final _doorNumbersCtrl = TextEditingController();
 
-  // AI Dynamic Pricing controllers (Tab 4)
+  // AI Dynamic Pricing controllers
   double _baseCharge = 15;
   double _timeRatePerMin = 1.0;
   double _distanceRatePerKm = 10.0;
@@ -49,6 +49,12 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   double _platformFeeFixed = 5.0;
   double _minimumPay = 20.0;
   int _ruleVersion = 1;
+
+  // Report generation filters (Admin Report Tab)
+  String _adminReportApartmentId = 'ALL';
+  String _adminReportMonth = 'ALL';
+  String _adminReportType = 'all'; // 'all' | 'baiya' | 'owner' | 'platform'
+  String? _lastGeneratedTimestamp;
 
   static const List<String> _languages = [
     'Hindi',
@@ -263,9 +269,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       case 2:
         return 'Admin · Apartments & Door Layout';
       case 3:
-        return 'Admin · Work Orders Monitor';
+        return 'Admin · Work Orders & AI Pricing';
       case 4:
-        return 'Admin · AI Pricing & Fees';
+        return 'Admin · Monthly Financial Reports';
       default:
         return 'BAIYA Admin Console';
     }
@@ -284,6 +290,11 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
         actions: [
+          IconButton(
+            tooltip: 'AI Dynamic Pricing Rules',
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: () => context.push('/admin/pricing'),
+          ),
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout_rounded),
@@ -327,7 +338,11 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                   } else if (_selectedBottomIndex == 3) {
                     return _buildWorkOrdersMonitorSection(orders);
                   } else {
-                    return _buildAiPricingConfigSection();
+                    return _buildAdminReportsSection(
+                      apartments: apartments,
+                      accounts: accounts,
+                      orders: orders,
+                    );
                   }
                 },
               );
@@ -368,8 +383,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             label: 'Orders',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.tune_rounded),
-            label: 'AI Pricing',
+            icon: Icon(Icons.assessment_rounded),
+            label: 'Report',
           ),
         ],
       ),

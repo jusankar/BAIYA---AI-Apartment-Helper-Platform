@@ -26,6 +26,9 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
   int _currentPage = 1;
   int _pageSize = 5;
 
+  // Month filter for Tab 3 ("Report" - Monthly Income)
+  String _selectedReportMonth = 'ALL';
+
   final VoiceAudioService _voiceService = VoiceAudioService();
 
   static const List<String> _supportedLanguages = [
@@ -116,7 +119,9 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                       ? '$aptName · Active Requests'
                       : _selectedTabIndex == 2
                           ? '$aptName · Work Done (Paginated)'
-                          : 'Baiya Profile & Voice Settings',
+                          : _selectedTabIndex == 3
+                              ? '$aptName · Monthly Income Report'
+                              : 'Baiya Profile & Voice Settings',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
             ),
             Text(
@@ -156,6 +161,12 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
             return _buildActiveJobsTab(repo, allOrders, baiyaLang);
           } else if (_selectedTabIndex == 2) {
             return _buildWorkDonePaginatedTab(allOrders, baiyaLang);
+          } else if (_selectedTabIndex == 3) {
+            return _buildMonthlyIncomeReportTab(
+              allOrders,
+              currentUser,
+              aptName,
+            );
           } else {
             return _buildProfileAndVoiceTab(repo, currentUser, baiyaLang);
           }
@@ -170,11 +181,11 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
         unselectedItemColor: const Color(0xFF64748B),
         selectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w800,
-          fontSize: 12,
+          fontSize: 11.5,
         ),
         unselectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w600,
-          fontSize: 11.5,
+          fontSize: 11,
         ),
         items: const [
           BottomNavigationBarItem(
@@ -190,8 +201,12 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
             label: 'Work Done',
           ),
           BottomNavigationBarItem(
+            icon: Icon(Icons.assessment_rounded),
+            label: 'Report',
+          ),
+          BottomNavigationBarItem(
             icon: Icon(Icons.record_voice_over_rounded),
-            label: 'Voice & Profile',
+            label: 'Voice',
           ),
         ],
       ),
@@ -845,7 +860,446 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     );
   }
 
-  /// TAB 3: Profile, Preferred Voice Language & Speaker Test
+  String _extractOrderMonth(WorkOrderModel order) {
+    final raw = (order.completedAt ?? order.createdAt).trim();
+    if (raw.length >= 3) {
+      final prefix = raw.substring(0, 3);
+      const validMonths = {
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      };
+      if (validMonths.contains(prefix)) return prefix;
+    }
+    return 'Current';
+  }
+
+  /// TAB 3 (Report): Baiya Monthly Income Report
+  Widget _buildMonthlyIncomeReportTab(
+    List<WorkOrderModel> allOrders,
+    AppUserModel? currentUser,
+    String aptName,
+  ) {
+    final baiyaId = currentUser?.uid ?? '';
+    final baiyaName = currentUser?.name ?? 'Baiya';
+
+    // Completed orders done by this Baiya (or in this apartment if assignedBaiyaId matches or wasn't set)
+    final allCompleted = allOrders.where((o) {
+      if (o.status != 'completed') return false;
+      if (o.assignedBaiyaId == null || o.assignedBaiyaId!.isEmpty) return true;
+      return o.assignedBaiyaId == baiyaId;
+    }).toList();
+
+    final availableMonths = <String>{'ALL'};
+    for (final o in allCompleted) {
+      availableMonths.add(_extractOrderMonth(o));
+    }
+    if (!availableMonths.contains(_selectedReportMonth)) {
+      _selectedReportMonth = 'ALL';
+    }
+
+    final completed = _selectedReportMonth == 'ALL'
+        ? allCompleted
+        : allCompleted
+            .where((o) => _extractOrderMonth(o) == _selectedReportMonth)
+            .toList();
+
+    final inProgressOrPending = allOrders
+        .where((o) => o.status == 'in_progress' || o.status == 'paused')
+        .toList();
+
+    final totalMonthlyIncome = completed.fold<int>(
+      0,
+      (sum, o) => sum + (o.finalPay ?? o.estimatedPay),
+    );
+    final avgPerJob = completed.isEmpty
+        ? 0
+        : (totalMonthlyIncome / completed.length).round();
+    final activeEstimatedIncome = inProgressOrPending.fold<int>(
+      0,
+      (sum, o) => sum + o.estimatedPay,
+    );
+
+    // Group income by Door Number for clarity
+    final doorBreakdown = <String, int>{};
+    final doorJobCount = <String, int>{};
+    for (final o in completed) {
+      final pay = o.finalPay ?? o.estimatedPay;
+      doorBreakdown[o.doorNumber] = (doorBreakdown[o.doorNumber] ?? 0) + pay;
+      doorJobCount[o.doorNumber] = (doorJobCount[o.doorNumber] ?? 0) + 1;
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // Month Filter Bar
+        Container(
+          padding: const EdgeInsets.all(14),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.assessment_rounded,
+                        color: Color(0xFF0F172A),
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Baiya Monthly Income Report',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFF93C5FD)),
+                    ),
+                    child: Text(
+                      _selectedReportMonth == 'ALL'
+                          ? 'All Months'
+                          : 'Month: $_selectedReportMonth',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1D4ED8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: availableMonths.map((m) {
+                    final selected = _selectedReportMonth == m;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(
+                          m == 'ALL' ? 'All Months' : '$m Month',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF0F172A),
+                        onSelected: (_) =>
+                            setState(() => _selectedReportMonth = m),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Monthly Income Summary Card
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFBBF7D0), width: 1.5),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$baiyaName · $aptName',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Completed Tasks: ${completed.length} · Average per Task: ₹$avgPerJob',
+                style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+              ),
+              const Divider(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Completed Jobs Count:',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF334155),
+                    ),
+                  ),
+                  Text(
+                    '${completed.length} Jobs',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                ],
+              ),
+              if (inProgressOrPending.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'In-Progress Tasks (${inProgressOrPending.length} est.):',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    Text(
+                      '₹$activeEstimatedIncome',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF2563EB),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const Divider(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Total Monthly Income:',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  Text(
+                    '₹$totalMonthlyIncome',
+                    style: const TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF16A34A),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Door-wise Income Breakdown
+        if (doorBreakdown.isNotEmpty) ...[
+          const Text(
+            'Income Breakdown by Door',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF0F172A),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              children: doorBreakdown.entries.map((entry) {
+                final door = entry.key;
+                final amount = entry.value;
+                final count = doorJobCount[door] ?? 0;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0F172A),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Door [$door]',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            '$count completed task(s)',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '₹$amount',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF16A34A),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+
+        // Itemized Income Ledger
+        const Text(
+          'Itemized Monthly Income Ledger',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: Color(0xFF0F172A),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (completed.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: const Text(
+              'No completed jobs recorded for the selected month yet.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xFF64748B), fontSize: 13.5),
+            ),
+          )
+        else
+          ...completed.map((order) {
+            final pay = order.finalPay ?? order.estimatedPay;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Door [${order.doorNumber}] · ${order.ownerName} (${order.requestId})',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          order.translatedText,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF334155),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Completed: ${order.completedAt ?? order.createdAt}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF86EFAC)),
+                    ),
+                    child: Text(
+                      '+₹$pay',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF16A34A),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  /// TAB 4: Profile, Preferred Voice Language & Speaker Test
   Widget _buildProfileAndVoiceTab(
     BaiyaFirestoreRepository repo,
     AppUserModel? currentUser,

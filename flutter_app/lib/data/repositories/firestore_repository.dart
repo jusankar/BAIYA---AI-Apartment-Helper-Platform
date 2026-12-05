@@ -589,7 +589,7 @@ class BaiyaFirestoreRepository {
   }
 
   /// Looks up a single work order by its unique `order.id`.
-  /// Falls back to matching by `doorNumber` only if an order ID was not passed.
+  /// Falls back to matching an active order by `doorNumber` only if an order ID was not passed.
   WorkOrderModel? getOrderById(
     String idOrDoor, {
     String? apartmentId,
@@ -599,15 +599,14 @@ class BaiyaFirestoreRepository {
     for (final o in _workOrders) {
       if (o.id == clean) return o;
     }
-    final doorOrders = getOrdersForDoor(clean, apartmentId: apartmentId);
-    if (doorOrders.isEmpty) return null;
-    return doorOrders.firstWhere(
-      (o) =>
-          o.status == 'new' ||
-          o.status == 'in_progress' ||
-          o.status == 'paused',
-      orElse: () => doorOrders.first,
-    );
+    final activeDoorOrders = getOrdersForDoor(clean, apartmentId: apartmentId)
+        .where((o) =>
+            o.status != 'completed' &&
+            o.status != 'cancelled' &&
+            o.status != 'rejected')
+        .toList();
+    if (activeDoorOrders.isEmpty) return null;
+    return activeDoorOrders.first;
   }
 
   /// Translates `order.originalText` into [targetLanguage] (e.g. Baiya's preferred language)
@@ -675,9 +674,9 @@ class BaiyaFirestoreRepository {
     final doorOrders = getOrdersForDoor(doorNumber, apartmentId: apartmentId);
     final activeOrders = doorOrders
         .where((o) =>
-            o.status == 'new' ||
-            o.status == 'in_progress' ||
-            o.status == 'paused')
+            o.status != 'completed' &&
+            o.status != 'cancelled' &&
+            o.status != 'rejected')
         .toList();
 
     String newColor = 'grey';
@@ -686,10 +685,8 @@ class BaiyaFirestoreRepository {
       newColor = 'blue';
     } else if (activeOrders.any((o) => o.isUrgent)) {
       newColor = 'red';
-    } else if (activeOrders.any((o) => o.status == 'new')) {
+    } else if (activeOrders.isNotEmpty) {
       newColor = 'orange';
-    } else if (doorOrders.any((o) => o.status == 'completed')) {
-      newColor = 'green';
     }
 
     final updatedHouses = <HouseUnitModel>[];

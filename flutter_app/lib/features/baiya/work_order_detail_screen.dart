@@ -270,11 +270,14 @@ class _WorkOrderDetailScreenState extends ConsumerState<WorkOrderDetailScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Work Completed for Door [${order.doorNumber}]! Added to Work Done list.',
+          'Work Completed for Door [${order.doorNumber}]! Moved to Work Done list.',
         ),
         backgroundColor: BaiyaAppTheme.statusGreen,
       ),
     );
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _showRejectForOtherBaiyaDialog(WorkOrderModel order) async {

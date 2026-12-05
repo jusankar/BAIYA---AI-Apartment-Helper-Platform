@@ -111,29 +111,28 @@ class _DoorTasksListScreenState extends ConsumerState<DoorTasksListScreen> {
 
         final allDoorOrders = repo
             .getOrdersForDoor(widget.doorNumber, apartmentId: aptId)
-            .where((o) => o.status != 'cancelled')
+            .where((o) =>
+                o.status != 'completed' &&
+                o.status != 'cancelled' &&
+                o.status != 'rejected')
             .toList();
 
-        // Sort active tasks ('in_progress', 'paused', 'new') first, then completed
+        // Sort active tasks ('in_progress', 'paused', 'accepted', 'new')
         allDoorOrders.sort((a, b) {
           int rank(String s) {
             if (s == 'in_progress') return 0;
             if (s == 'paused') return 1;
-            if (s == 'new') return 2;
-            return 3;
+            if (s == 'accepted') return 2;
+            if (s == 'new') return 3;
+            return 4;
           }
 
           return rank(a.status).compareTo(rank(b.status));
         });
 
-        final activeTasksCount = allDoorOrders
-            .where((o) =>
-                o.status == 'new' ||
-                o.status == 'in_progress' ||
-                o.status == 'paused')
-            .length;
+        final activeTasksCount = allDoorOrders.length;
 
-        // Trigger async translation for all tasks on this door into Baiya's language
+        // Trigger async translation for all active tasks on this door into Baiya's language
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _ensureTranslations(repo, allDoorOrders, baiyaLang);
         });
@@ -145,7 +144,7 @@ class _DoorTasksListScreenState extends ConsumerState<DoorTasksListScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Door [${house.doorNumber}] · Tasks (${allDoorOrders.length})',
+                  'Door [${house.doorNumber}] · Active Jobs ($activeTasksCount)',
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 16.5,
@@ -207,7 +206,7 @@ class _DoorTasksListScreenState extends ConsumerState<DoorTasksListScreen> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '$activeTasksCount Active Task(s) · ${allDoorOrders.length} Total Task(s) — Tap a task below to open Service & Status:',
+                            '$activeTasksCount Active Task(s) — Tap a task below to open Service & Status:',
                             style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -238,7 +237,7 @@ class _DoorTasksListScreenState extends ConsumerState<DoorTasksListScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'No service requests for Door [${house.doorNumber}] right now.',
+                        'No active service requests for Door [${house.doorNumber}] right now.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 14.5,

@@ -157,7 +157,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
               .where((o) => o.apartmentId == aptId)
               .toList();
           if (_selectedTabIndex == 0) {
-            return _buildDoorGridTab(repo, aptId, aptName);
+            return _buildDoorGridTab(repo, aptId, aptName, allOrders);
           } else if (_selectedTabIndex == 1) {
             return _buildActiveJobsTab(repo, allOrders, baiyaLang);
           } else if (_selectedTabIndex == 2) {
@@ -219,6 +219,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     BaiyaFirestoreRepository repo,
     String aptId,
     String aptName,
+    List<WorkOrderModel> allOrders,
   ) {
     return StreamBuilder<List<HouseUnitModel>>(
       stream: repo.watchApartmentHouses(aptId),
@@ -245,7 +246,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '$aptName (${floors.length} Blocks · ${houses.length} Doors) — Tap any Door Box to hear service request & change status:',
+                    '$aptName (${floors.length} Blocks · ${houses.length} Doors) — Tap any Door Box to hear active service requests & change status:',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -260,8 +261,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                       _legendDot(BaiyaAppTheme.statusOrange, 'Pending'),
                       _legendDot(BaiyaAppTheme.statusBlue, 'In Progress / Paused'),
                       _legendDot(BaiyaAppTheme.statusRed, 'Urgent'),
-                      _legendDot(BaiyaAppTheme.statusGreen, 'Completed'),
-                      _legendDot(BaiyaAppTheme.statusGrey, 'No Request'),
+                      _legendDot(BaiyaAppTheme.statusGrey, 'No Active Request'),
                     ],
                   ),
                 ],
@@ -313,7 +313,29 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                       itemCount: entry.value.length,
                       itemBuilder: (context, idx) {
                         final house = entry.value[idx];
-                        final color = _resolveColor(house.currentStatus);
+                        final doorActiveOrders = allOrders
+                            .where((o) =>
+                                o.doorNumber.toUpperCase() ==
+                                    house.doorNumber.toUpperCase() &&
+                                o.status != 'completed' &&
+                                o.status != 'cancelled' &&
+                                o.status != 'rejected')
+                            .toList();
+
+                        String liveStatus = 'grey';
+                        if (doorActiveOrders.any((o) =>
+                            o.status == 'in_progress' ||
+                            o.status == 'paused')) {
+                          liveStatus = 'blue';
+                        } else if (doorActiveOrders.any((o) => o.isUrgent)) {
+                          liveStatus = 'red';
+                        } else if (doorActiveOrders.isNotEmpty) {
+                          liveStatus = 'orange';
+                        }
+
+                        final color = _resolveColor(liveStatus);
+                        final activeCount = doorActiveOrders.length;
+
                         return InkWell(
                           borderRadius: BorderRadius.circular(14),
                           onTap: () =>
@@ -341,7 +363,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                                       ),
                                       const SizedBox(height: 3),
                                       Text(
-                                        _statusShortLabel(house.currentStatus),
+                                        _statusShortLabel(liveStatus),
                                         textAlign: TextAlign.center,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -354,7 +376,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                                     ],
                                   ),
                                 ),
-                                if (house.pendingRequestsCount > 0)
+                                if (activeCount > 0)
                                   Positioned(
                                     right: 0,
                                     top: 0,
@@ -368,7 +390,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
-                                        '${house.pendingRequestsCount}',
+                                        '$activeCount',
                                         style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 10,
@@ -393,7 +415,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     );
   }
 
-  /// TAB 1: Active & Available Jobs (including jobs rejected by another Baiya)
+  /// TAB 1: Active & Available Jobs (never includes completed, cancelled, or rejected works)
   Widget _buildActiveJobsTab(
     BaiyaFirestoreRepository repo,
     List<WorkOrderModel> allOrders,
@@ -401,9 +423,9 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
   ) {
     final activeOrders = allOrders
         .where((o) =>
-            o.status == 'new' ||
-            o.status == 'in_progress' ||
-            o.status == 'paused')
+            o.status != 'completed' &&
+            o.status != 'cancelled' &&
+            o.status != 'rejected')
         .toList();
 
     if (activeOrders.isEmpty) {

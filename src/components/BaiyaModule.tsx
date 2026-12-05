@@ -374,16 +374,25 @@ export const BaiyaModule: React.FC<BaiyaModuleProps> = ({
   const selectedHouse =
     apartmentHouses.find((h) => h.id === selectedHouseId) || null;
 
+  const isOrderActive = (o: WorkOrder) =>
+    o.status === 'new' || o.status === 'accepted' || o.status === 'in_progress';
+
   const displayedOrders = selectedHouse
-    ? apartmentOrders.filter((o) => o.houseId === selectedHouse.id)
+    ? apartmentOrders.filter(
+        (o) =>
+          o.houseId === selectedHouse.id &&
+          (activeTab === 'history'
+            ? o.status === 'completed' || o.status === 'rejected' || o.status === 'cancelled'
+            : isOrderActive(o))
+      )
     : apartmentOrders.filter((o) =>
         activeTab === 'history'
           ? o.status === 'completed' || o.status === 'rejected' || o.status === 'cancelled'
-          : o.status === 'new' || o.status === 'accepted' || o.status === 'in_progress'
+          : isOrderActive(o)
       );
 
   const selectedOrder =
-    apartmentOrders.find((o) => o.id === selectedOrderId) ||
+    displayedOrders.find((o) => o.id === selectedOrderId) ||
     displayedOrders[0] ||
     null;
 

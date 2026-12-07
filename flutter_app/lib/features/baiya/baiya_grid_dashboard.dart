@@ -100,6 +100,31 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     );
   }
 
+  bool _matchesOrderApartment({
+    required BaiyaFirestoreRepository repo,
+    required String itemApartmentId,
+    required String itemApartmentName,
+    required String userApartmentId,
+    required String userApartmentName,
+  }) {
+    final cleanUserAptId = userApartmentId.trim();
+    final cleanUserAptName = userApartmentName.trim().toLowerCase();
+    final cleanItemAptId = itemApartmentId.trim();
+    final cleanItemAptName = itemApartmentName.trim().toLowerCase();
+
+    if (cleanUserAptId.isEmpty && cleanUserAptName.isEmpty) return true;
+    if (cleanUserAptId.isNotEmpty && cleanItemAptId == cleanUserAptId) {
+      return true;
+    }
+    if (cleanUserAptName.isNotEmpty &&
+        cleanItemAptName.isNotEmpty &&
+        cleanItemAptName == cleanUserAptName) {
+      return true;
+    }
+    if (repo.apartments.length == 1) return true;
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(firestoreRepositoryProvider);
@@ -179,7 +204,8 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
         initialData: repo.currentWorkOrders,
         builder: (context, orderSnap) {
           final allOrders = (orderSnap.data ?? repo.currentWorkOrders)
-              .where((o) => repo.matchesApartment(
+              .where((o) => _matchesOrderApartment(
+                    repo: repo,
                     itemApartmentId: o.apartmentId,
                     itemApartmentName: o.apartmentName,
                     userApartmentId: aptId,
@@ -1498,9 +1524,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                         ref.read(loggedInUserProvider.notifier).state =
                             updatedUser;
                         await repo.updateUserLanguage(currentUser.uid, lang);
-                        await ref
-                            .read(authRepositoryProvider)
-                            .updatePersistedUser(updatedUser);
+                        await AuthRepository.persistUserSession(updatedUser);
                       }
                     },
                   );

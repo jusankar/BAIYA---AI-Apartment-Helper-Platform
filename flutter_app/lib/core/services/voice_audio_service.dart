@@ -207,8 +207,8 @@ class VoiceAudioService {
         primaryLocale.toLowerCase().split(RegExp(r'[-_]')).first;
 
     try {
-      final rawLangs = await _tts.getLanguages;
-      if (rawLangs is List && rawLangs.isNotEmpty) {
+      final dynamic rawLangs = await _tts.getLanguages;
+      if (rawLangs is Iterable) {
         final engineLangs = rawLangs.map((e) => e.toString()).toList();
         for (final cand in candidates) {
           final normCand = cand.toLowerCase().replaceAll('_', '-');
@@ -231,8 +231,11 @@ class VoiceAudioService {
 
     for (final cand in candidates) {
       try {
-        final available = await _tts.isLanguageAvailable(cand);
-        if (available == true || available == 1) {
+        final dynamic available = await _tts.isLanguageAvailable(cand);
+        if (available == true ||
+            available == 1 ||
+            available?.toString() == 'true' ||
+            available?.toString() == '1') {
           await _tts.setLanguage(cand);
           return;
         }

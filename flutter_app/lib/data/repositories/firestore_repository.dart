@@ -1220,7 +1220,7 @@ class BaiyaFirestoreRepository {
         .where((a) =>
             a.role == 'baiya' &&
             matchesApartment(
-              itemApartmentId: a.apartmentId ?? '',
+              itemApartmentId: a.apartmentId,
               itemApartmentName: a.apartmentName,
               userApartmentId: resolvedAptId,
               userApartmentName: resolvedAptName,

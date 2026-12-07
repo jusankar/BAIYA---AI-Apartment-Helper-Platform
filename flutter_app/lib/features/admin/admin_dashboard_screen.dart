@@ -1656,13 +1656,37 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     final ownerAccounts =
         accounts.where((a) => a.role == 'house_owner').toList();
 
+    bool matchesOrderApartment({
+      required String itemApartmentId,
+      required String itemApartmentName,
+      String? userApartmentId,
+      String? userApartmentName,
+    }) {
+      final cleanUserAptId = (userApartmentId ?? '').trim();
+      final cleanUserAptName = (userApartmentName ?? '').trim().toLowerCase();
+      final cleanItemAptId = itemApartmentId.trim();
+      final cleanItemAptName = itemApartmentName.trim().toLowerCase();
+
+      if (cleanUserAptId.isEmpty && cleanUserAptName.isEmpty) return true;
+      if (cleanUserAptId.isNotEmpty && cleanItemAptId == cleanUserAptId) {
+        return true;
+      }
+      if (cleanUserAptName.isNotEmpty &&
+          cleanItemAptName.isNotEmpty &&
+          cleanItemAptName == cleanUserAptName) {
+        return true;
+      }
+      if (repo.apartments.length == 1) return true;
+      return false;
+    }
+
     bool matchesBaiyaAccount(WorkOrderModel o, {AppUserModel? specificBaiya}) {
       if (specificBaiya != null) {
         if ((o.assignedBaiyaId ?? '').isNotEmpty) {
           return o.assignedBaiyaId == specificBaiya.uid;
         }
         return o.status != 'cancelled' &&
-            repo.matchesApartment(
+            matchesOrderApartment(
               itemApartmentId: o.apartmentId,
               itemApartmentName: o.apartmentName,
               userApartmentId: specificBaiya.apartmentId,
@@ -1673,7 +1697,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       if (o.status == 'cancelled') return false;
       if (baiyaAccounts.isEmpty) return true;
       return baiyaAccounts.any(
-        (b) => repo.matchesApartment(
+        (b) => matchesOrderApartment(
           itemApartmentId: o.apartmentId,
           itemApartmentName: o.apartmentName,
           userApartmentId: b.apartmentId,
@@ -1690,7 +1714,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         final sameDoor = (specificOwner.doorNumber ?? '').trim().toUpperCase() ==
             o.doorNumber.trim().toUpperCase();
         return sameDoor &&
-            repo.matchesApartment(
+            matchesOrderApartment(
               itemApartmentId: o.apartmentId,
               itemApartmentName: o.apartmentName,
               userApartmentId: specificOwner.apartmentId,
@@ -1711,11 +1735,15 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       _ordersSelectedAccountId = 'ALL';
     }
 
-    final selectedSpecificAccount = _ordersSelectedAccountId == 'ALL'
-        ? null
-        : selectableAccounts
-            .where((a) => a.uid == _ordersSelectedAccountId)
-            .firstOrNull;
+    AppUserModel? selectedSpecificAccount;
+    if (_ordersSelectedAccountId != 'ALL') {
+      for (final acc in selectableAccounts) {
+        if (acc.uid == _ordersSelectedAccountId) {
+          selectedSpecificAccount = acc;
+          break;
+        }
+      }
+    }
 
     final baiyaOrdersCount =
         orders.where((o) => matchesBaiyaAccount(o)).length;
@@ -2581,15 +2609,14 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                           }
                         }
 
+                        final matchingApts = apartments
+                            .where((a) => a.id == _adminReportApartmentId)
+                            .toList();
                         final selectedAptName = _adminReportApartmentId == 'ALL'
                             ? 'All Apartments'
-                            : (apartments
-                                    .where(
-                                      (a) => a.id == _adminReportApartmentId,
-                                    )
-                                    .map((a) => a.name)
-                                    .firstOrNull ??
-                                'Apartment');
+                            : (matchingApts.isNotEmpty
+                                ? matchingApts.first.name
+                                : 'Apartment');
 
                         await PdfReportService.generateAndDownloadPdf(
                           context: context,

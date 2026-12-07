@@ -58,6 +58,18 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   String _adminReportType = 'all'; // 'all' | 'baiya' | 'owner' | 'platform'
   String? _lastGeneratedTimestamp;
 
+  // Database Accounts listing filters & pagination (Tab 1)
+  String _accountsRoleFilter = 'ALL'; // 'ALL' | 'baiya' | 'house_owner' | 'admin'
+  int _accountsPage = 1;
+  int _accountsPageSize = 5;
+
+  // Work Orders listing filters & pagination (Tab 3)
+  String _ordersAccountTypeFilter = 'ALL'; // 'ALL' | 'baiya' | 'house_owner'
+  String _ordersSelectedAccountId = 'ALL'; // 'ALL' or specific user uid
+  String _ordersStatusFilter = 'ALL'; // 'ALL' | 'pending' | 'in_progress' | 'completed'
+  int _ordersPage = 1;
+  int _ordersPageSize = 5;
+
   static const List<String> _languages = [
     'Hindi',
     'Tamil',
@@ -354,7 +366,11 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                   } else if (_selectedBottomIndex == 2) {
                     return _buildApartmentsAndLayoutSection(repo, apartments);
                   } else if (_selectedBottomIndex == 3) {
-                    return _buildWorkOrdersMonitorSection(orders);
+                    return _buildWorkOrdersMonitorSection(
+                      repo,
+                      accounts,
+                      orders,
+                    );
                   } else if (_selectedBottomIndex == 4) {
                     return _buildAiPricingConfigSection();
                   } else {
@@ -954,111 +970,273 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         ),
         const SizedBox(height: 18),
 
-        // Registered Accounts List showing Apartment, Block & Door from Firestore
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        // Registered Accounts List with Account Type Filters & Pagination
+        _buildPaginatedDatabaseAccountsCard(repo, accounts),
+      ],
+    );
+  }
+
+  Widget _buildPaginatedDatabaseAccountsCard(
+    BaiyaFirestoreRepository repo,
+    List<AppUserModel> accounts,
+  ) {
+    final baiyaCount = accounts.where((a) => a.role == 'baiya').length;
+    final ownerCount = accounts.where((a) => a.role == 'house_owner').length;
+    final adminCount = accounts.where((a) => a.role == 'admin').length;
+
+    final filteredAccounts = _accountsRoleFilter == 'ALL'
+        ? accounts
+        : accounts.where((a) => a.role == _accountsRoleFilter).toList();
+
+    final totalCount = filteredAccounts.length;
+    final totalPages =
+        totalCount == 0 ? 1 : ((totalCount - 1) ~/ _accountsPageSize) + 1;
+    if (_accountsPage > totalPages) {
+      _accountsPage = totalPages;
+    }
+
+    final startIndex = (_accountsPage - 1) * _accountsPageSize;
+    final endIndex = (startIndex + _accountsPageSize).clamp(0, totalCount);
+    final pageAccounts = totalCount == 0
+        ? <AppUserModel>[]
+        : filteredAccounts.sublist(startIndex, endIndex);
+
+    final filterOptions = <Map<String, String>>[
+      {'key': 'ALL', 'label': 'All (${accounts.length})'},
+      {'key': 'baiya', 'label': 'Baiya ($baiyaCount)'},
+      {'key': 'house_owner', 'label': 'Owner ($ownerCount)'},
+      {'key': 'admin', 'label': 'Admin ($adminCount)'},
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Database Accounts (${accounts.length})',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Database Accounts ($totalCount)',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Showing ${totalCount == 0 ? 0 : startIndex + 1}–$endIndex of $totalCount account(s)',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-              ...accounts.map((acc) {
-                final rColor = _roleColor(acc.role);
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: rColor,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          _roleLabel(acc.role),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              acc.name,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F172A),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              acc.role == 'admin'
-                                  ? 'Platform Admin'
-                                  : acc.role == 'baiya'
-                                      ? 'Apartment: ${acc.apartmentName}'
-                                      : 'Apartment: ${acc.apartmentName} · ${acc.blockName ?? ''} · Door [${acc.doorNumber ?? ''}]',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: rColor,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Email: ${acc.email} | Pass: ${acc.password} | ${acc.preferredLanguage}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: Color(0xFF475569),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (acc.role != 'admin')
-                        IconButton(
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            color: Color(0xFFDC2626),
-                            size: 20,
-                          ),
-                          onPressed: () => repo.deleteAccount(acc.uid),
-                        ),
-                    ],
-                  ),
-                );
-              }),
+              DropdownButton<int>(
+                value: _accountsPageSize,
+                underline: const SizedBox.shrink(),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF0F172A),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 5, child: Text('5 / page')),
+                  DropdownMenuItem(value: 10, child: Text('10 / page')),
+                  DropdownMenuItem(value: 20, child: Text('20 / page')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() {
+                      _accountsPageSize = v;
+                      _accountsPage = 1;
+                    });
+                  }
+                },
+              ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+
+          // Account Type Filter Chips
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: filterOptions.map((opt) {
+              final isSelected = _accountsRoleFilter == opt['key'];
+              return ChoiceChip(
+                label: Text(
+                  opt['label']!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? Colors.white : const Color(0xFF334155),
+                  ),
+                ),
+                selected: isSelected,
+                selectedColor: BaiyaAppTheme.adminBrandColor,
+                backgroundColor: const Color(0xFFF1F5F9),
+                onSelected: (_) {
+                  setState(() {
+                    _accountsRoleFilter = opt['key']!;
+                    _accountsPage = 1;
+                  });
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+
+          if (pageAccounts.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: const Text(
+                'No accounts match the selected account type filter.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF64748B),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            )
+          else
+            ...pageAccounts.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final acc = entry.value;
+              final itemNum = startIndex + idx + 1;
+              final rColor = _roleColor(acc.role);
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: rColor,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '#$itemNum · ${_roleLabel(acc.role)}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            acc.name,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            acc.role == 'admin'
+                                ? 'Platform Admin'
+                                : acc.role == 'baiya'
+                                    ? 'Apartment: ${acc.apartmentName}'
+                                    : 'Apartment: ${acc.apartmentName} · ${acc.blockName ?? ''} · Door [${acc.doorNumber ?? ''}]',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: rColor,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Email: ${acc.email} | Pass: ${acc.password} | ${acc.preferredLanguage}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF475569),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (acc.role != 'admin')
+                      IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: Color(0xFFDC2626),
+                          size: 20,
+                        ),
+                        onPressed: () => repo.deleteAccount(acc.uid),
+                      ),
+                  ],
+                ),
+              );
+            }),
+
+          if (totalCount > 0) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _accountsPage > 1
+                      ? () => setState(() => _accountsPage--)
+                      : null,
+                  icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                  label: const Text('Prev'),
+                ),
+                Text(
+                  'Page $_accountsPage of $totalPages',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _accountsPage < totalPages
+                      ? () => setState(() => _accountsPage++)
+                      : null,
+                  icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                  label: const Text('Next'),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1468,39 +1646,139 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
   }
 
-  /// BOTTOM MENU ITEM 3: Work Orders Monitor across all Apartments & Doors
-  Widget _buildWorkOrdersMonitorSection(List<WorkOrderModel> orders) {
-    if (orders.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'No service requests in the database yet.',
-            style: TextStyle(fontSize: 15, color: Color(0xFF64748B)),
-          ),
+  /// BOTTOM MENU ITEM 3: Work Orders Monitor with Account Type Filters & Pagination
+  Widget _buildWorkOrdersMonitorSection(
+    BaiyaFirestoreRepository repo,
+    List<AppUserModel> accounts,
+    List<WorkOrderModel> orders,
+  ) {
+    final baiyaAccounts = accounts.where((a) => a.role == 'baiya').toList();
+    final ownerAccounts =
+        accounts.where((a) => a.role == 'house_owner').toList();
+
+    bool matchesBaiyaAccount(WorkOrderModel o, {AppUserModel? specificBaiya}) {
+      if (specificBaiya != null) {
+        if ((o.assignedBaiyaId ?? '').isNotEmpty) {
+          return o.assignedBaiyaId == specificBaiya.uid;
+        }
+        return o.status != 'cancelled' &&
+            repo.matchesApartment(
+              itemApartmentId: o.apartmentId,
+              itemApartmentName: o.apartmentName,
+              userApartmentId: specificBaiya.apartmentId,
+              userApartmentName: specificBaiya.apartmentName,
+            );
+      }
+      if ((o.assignedBaiyaId ?? '').isNotEmpty) return true;
+      if (o.status == 'cancelled') return false;
+      if (baiyaAccounts.isEmpty) return true;
+      return baiyaAccounts.any(
+        (b) => repo.matchesApartment(
+          itemApartmentId: o.apartmentId,
+          itemApartmentName: o.apartmentName,
+          userApartmentId: b.apartmentId,
+          userApartmentName: b.apartmentName,
         ),
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: orders.length,
-      itemBuilder: (context, idx) {
-        final order = orders[idx];
-        Color badgeColor = BaiyaAppTheme.statusOrange;
-        if (order.status == 'completed') badgeColor = BaiyaAppTheme.statusGreen;
-        if (order.status == 'in_progress') {
-          badgeColor = BaiyaAppTheme.statusBlue;
+    bool matchesOwnerAccount(WorkOrderModel o, {AppUserModel? specificOwner}) {
+      if (specificOwner != null) {
+        if (o.ownerId.isNotEmpty && o.ownerId == specificOwner.uid) {
+          return true;
         }
-        if (order.status == 'cancelled') badgeColor = BaiyaAppTheme.statusGrey;
+        final sameDoor = (specificOwner.doorNumber ?? '').trim().toUpperCase() ==
+            o.doorNumber.trim().toUpperCase();
+        return sameDoor &&
+            repo.matchesApartment(
+              itemApartmentId: o.apartmentId,
+              itemApartmentName: o.apartmentName,
+              userApartmentId: specificOwner.apartmentId,
+              userApartmentName: specificOwner.apartmentName,
+            );
+      }
+      return o.ownerId.isNotEmpty || o.doorNumber.isNotEmpty;
+    }
 
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
+    // Validate selected specific account when switching account type filter
+    final selectableAccounts = _ordersAccountTypeFilter == 'baiya'
+        ? baiyaAccounts
+        : (_ordersAccountTypeFilter == 'house_owner'
+            ? ownerAccounts
+            : <AppUserModel>[]);
+    if (_ordersSelectedAccountId != 'ALL' &&
+        !selectableAccounts.any((a) => a.uid == _ordersSelectedAccountId)) {
+      _ordersSelectedAccountId = 'ALL';
+    }
+
+    final selectedSpecificAccount = _ordersSelectedAccountId == 'ALL'
+        ? null
+        : selectableAccounts
+            .where((a) => a.uid == _ordersSelectedAccountId)
+            .firstOrNull;
+
+    final baiyaOrdersCount =
+        orders.where((o) => matchesBaiyaAccount(o)).length;
+    final ownerOrdersCount =
+        orders.where((o) => matchesOwnerAccount(o)).length;
+
+    final filteredOrders = orders.where((o) {
+      // 1. Account Type Filter
+      if (_ordersAccountTypeFilter == 'baiya') {
+        if (!matchesBaiyaAccount(o, specificBaiya: selectedSpecificAccount)) {
+          return false;
+        }
+      } else if (_ordersAccountTypeFilter == 'house_owner') {
+        if (!matchesOwnerAccount(o, specificOwner: selectedSpecificAccount)) {
+          return false;
+        }
+      }
+
+      // 2. Order Status Filter
+      if (_ordersStatusFilter == 'pending') {
+        return o.status == 'new';
+      } else if (_ordersStatusFilter == 'in_progress') {
+        return o.status == 'in_progress' || o.status == 'paused';
+      } else if (_ordersStatusFilter == 'completed') {
+        return o.status == 'completed';
+      }
+      return true;
+    }).toList();
+
+    final totalCount = filteredOrders.length;
+    final totalPages =
+        totalCount == 0 ? 1 : ((totalCount - 1) ~/ _ordersPageSize) + 1;
+    if (_ordersPage > totalPages) {
+      _ordersPage = totalPages;
+    }
+
+    final startIndex = (_ordersPage - 1) * _ordersPageSize;
+    final endIndex = (startIndex + _ordersPageSize).clamp(0, totalCount);
+    final pageOrders = totalCount == 0
+        ? <WorkOrderModel>[]
+        : filteredOrders.sublist(startIndex, endIndex);
+
+    final accountTypeOptions = <Map<String, String>>[
+      {'key': 'ALL', 'label': 'All Accounts (${orders.length})'},
+      {'key': 'baiya', 'label': 'Baiya ($baiyaOrdersCount)'},
+      {'key': 'house_owner', 'label': 'Owner ($ownerOrdersCount)'},
+    ];
+
+    final statusOptions = <Map<String, String>>[
+      {'key': 'ALL', 'label': 'All Status'},
+      {'key': 'pending', 'label': 'Pending'},
+      {'key': 'in_progress', 'label': 'In Progress'},
+      {'key': 'completed', 'label': 'Completed'},
+    ];
+
+    return Column(
+      children: [
+        // Filter & Page Size Header Card
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: const BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1509,57 +1787,365 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text(
-                      '${order.apartmentName} · ${order.blockName} · [${order.doorNumber}]',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Work Orders ($totalCount)',
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                        Text(
+                          'Showing ${totalCount == 0 ? 0 : startIndex + 1}–$endIndex of $totalCount order(s)',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                  DropdownButton<int>(
+                    value: _ordersPageSize,
+                    underline: const SizedBox.shrink(),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
                     ),
-                    decoration: BoxDecoration(
-                      color: badgeColor,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      order.isAvailableForOtherBaiya
-                          ? 'REASSIGNING BAIYA'
-                          : order.status.toUpperCase(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                    items: const [
+                      DropdownMenuItem(value: 5, child: Text('5 / page')),
+                      DropdownMenuItem(value: 10, child: Text('10 / page')),
+                      DropdownMenuItem(value: 20, child: Text('20 / page')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setState(() {
+                          _ordersPageSize = v;
+                          _ordersPage = 1;
+                        });
+                      }
+                    },
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                order.originalText,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF0F172A),
-                ),
+              const SizedBox(height: 10),
+
+              // 1. Account Type Filter Chips (All Accounts / Baiya / Owner)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: accountTypeOptions.map((opt) {
+                  final selected = _ordersAccountTypeFilter == opt['key'];
+                  return ChoiceChip(
+                    label: Text(
+                      opt['label']!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            selected ? Colors.white : const Color(0xFF334155),
+                      ),
+                    ),
+                    selected: selected,
+                    selectedColor: BaiyaAppTheme.adminBrandColor,
+                    backgroundColor: const Color(0xFFF1F5F9),
+                    onSelected: (_) {
+                      setState(() {
+                        _ordersAccountTypeFilter = opt['key']!;
+                        _ordersSelectedAccountId = 'ALL';
+                        _ordersPage = 1;
+                      });
+                    },
+                  );
+                }).toList(),
               ),
-              const SizedBox(height: 6),
-              Text(
-                '${order.requestId} · Owner: ${order.ownerName} · Baiya Pay: ₹${order.finalPay ?? order.estimatedPay} · Fee: ₹${order.platformFee}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF64748B),
+
+              // Optional Specific Account Filter Dropdown when Baiya or Owner is selected
+              if (_ordersAccountTypeFilter != 'ALL' &&
+                  selectableAccounts.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: _ordersSelectedAccountId,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: _ordersAccountTypeFilter == 'baiya'
+                        ? 'Filter by Baiya Account'
+                        : 'Filter by Owner Account',
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'ALL',
+                      child: Text(
+                        _ordersAccountTypeFilter == 'baiya'
+                            ? 'All Baiya Accounts (${baiyaAccounts.length})'
+                            : 'All Owner Accounts (${ownerAccounts.length})',
+                      ),
+                    ),
+                    ...selectableAccounts.map(
+                      (acc) => DropdownMenuItem(
+                        value: acc.uid,
+                        child: Text(
+                          acc.role == 'baiya'
+                              ? '${acc.name} (${acc.apartmentName})'
+                              : '${acc.name} · Door [${acc.doorNumber ?? ''}] (${acc.apartmentName})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() {
+                        _ordersSelectedAccountId = v;
+                        _ordersPage = 1;
+                      });
+                    }
+                  },
+                ),
+              ],
+
+              const SizedBox(height: 8),
+              // 2. Status Filter Chips
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: statusOptions.map((opt) {
+                    final selected = _ordersStatusFilter == opt['key'];
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(
+                          opt['label']!,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF475569),
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF0F172A),
+                        backgroundColor: const Color(0xFFF8FAFC),
+                        onSelected: (_) {
+                          setState(() {
+                            _ordersStatusFilter = opt['key']!;
+                            _ordersPage = 1;
+                          });
+                        },
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
             ],
           ),
-        );
-      },
+        ),
+
+        // Paginated Order Cards List
+        Expanded(
+          child: pageOrders.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'No service requests match the selected account type / status filter.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 14, color: Color(0xFF64748B)),
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: pageOrders.length,
+                  itemBuilder: (context, idx) {
+                    final order = pageOrders[idx];
+                    final itemNumber = startIndex + idx + 1;
+                    Color badgeColor = BaiyaAppTheme.statusOrange;
+                    if (order.status == 'completed') {
+                      badgeColor = BaiyaAppTheme.statusGreen;
+                    }
+                    if (order.status == 'in_progress') {
+                      badgeColor = BaiyaAppTheme.statusBlue;
+                    }
+                    if (order.status == 'cancelled') {
+                      badgeColor = BaiyaAppTheme.statusGrey;
+                    }
+
+                    final baiyaLabel =
+                        (order.assignedBaiyaName ?? '').trim().isNotEmpty
+                            ? order.assignedBaiyaName!
+                            : 'Unassigned';
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '#$itemNumber · ${order.apartmentName} · ${order.blockName} · [${order.doorNumber}]',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeColor,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  order.isAvailableForOtherBaiya
+                                      ? 'REASSIGNING BAIYA'
+                                      : order.status.toUpperCase(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _ordersAccountTypeFilter == 'baiya'
+                                ? order.translatedText
+                                : order.originalText,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF0FDF4),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(0xFFBBF7D0),
+                                  ),
+                                ),
+                                child: Text(
+                                  'OWNER: ${order.ownerName}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF16A34A),
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(0xFFBFDBFE),
+                                  ),
+                                ),
+                                child: Text(
+                                  'BAIYA: $baiyaLabel',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF2563EB),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${order.requestId} · Baiya Pay: ₹${order.finalPay ?? order.estimatedPay} · Fee: ₹${order.platformFee} · ${order.createdAt}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+
+        // Pagination Footer Bar
+        if (totalCount > 0)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _ordersPage > 1
+                      ? () => setState(() => _ordersPage--)
+                      : null,
+                  icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                  label: const Text('Prev'),
+                ),
+                Text(
+                  'Page $_ordersPage of $totalPages',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _ordersPage < totalPages
+                      ? () => setState(() => _ordersPage++)
+                      : null,
+                  icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                  label: const Text('Next'),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 

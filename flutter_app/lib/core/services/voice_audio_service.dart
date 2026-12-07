@@ -33,6 +33,26 @@ class VoiceAudioService {
     }
   }
 
+  /// Native sample test sentence for each supported language so "Test Phone Speaker Voice"
+  /// always speaks in the currently selected language instead of hardcoded Hindi.
+  static String sampleVoiceTestPhrase(String language) {
+    switch (language.trim().toLowerCase()) {
+      case 'tamil':
+        return 'வணக்கம் பையா, உங்கள் தொலைபேசி குரல் ஒலிபெருக்கி தமிழ் மொழியில் சரியாக வேலை செய்கிறது.';
+      case 'english':
+        return 'Hello Baiya, your phone speaker voice is working properly in English.';
+      case 'telugu':
+        return 'నమస్తే భయ్యా, మీ ఫోన్ వాయిస్ స్పీకర్ తెలుగు భాషలో సరిగ్గా పనిచేస్తోంది.';
+      case 'kannada':
+        return 'ನಮಸ್ಕಾರ ಭಯ್ಯಾ, ನಿಮ್ಮ ಫೋನ್ ಧ್ವನಿ ಸ್ಪೀಕರ್ ಕನ್ನಡ ಭಾಷೆಯಲ್ಲಿ ಸರಿಯಾಗಿ ಕೆಲಸ ಮಾಡುತ್ತಿದೆ.';
+      case 'malayalam':
+        return 'നമസ്കാരം ഭയ്യ, നിങ്ങളുടെ ഫോൺ വോയ്‌സ് സ്പീക്കർ മലയാളത്തിൽ ശരിയായി പ്രവർത്തിക്കുന്നു.';
+      case 'hindi':
+      default:
+        return 'नमस्ते भैया, आपका वॉयस स्पीकर हिंदी भाषा में सही काम कर रहा है।';
+    }
+  }
+
   /// Never include English ('en_IN' / 'en-IN') in non-English language candidate lists,
   /// so speaking in Tamil ('ta-IN') or Hindi ('hi-IN') always passes the native locale
   /// directly to Android's SpeechRecognizer and returns native script (e.g., தமிழ்).
@@ -180,6 +200,50 @@ class VoiceAudioService {
     }
   }
 
+  Future<void> _configureTtsLanguage(String language) async {
+    final candidates = resolveSttCandidates(language);
+    final primaryLocale = resolveTtsLocale(language);
+    final langPrefix =
+        primaryLocale.toLowerCase().split(RegExp(r'[-_]')).first;
+
+    try {
+      final rawLangs = await _tts.getLanguages;
+      if (rawLangs is List && rawLangs.isNotEmpty) {
+        final engineLangs = rawLangs.map((e) => e.toString()).toList();
+        for (final cand in candidates) {
+          final normCand = cand.toLowerCase().replaceAll('_', '-');
+          for (final eng in engineLangs) {
+            if (eng.toLowerCase().replaceAll('_', '-') == normCand) {
+              await _tts.setLanguage(eng);
+              return;
+            }
+          }
+        }
+        for (final eng in engineLangs) {
+          final normEng = eng.toLowerCase().replaceAll('_', '-');
+          if (normEng == langPrefix || normEng.startsWith('$langPrefix-')) {
+            await _tts.setLanguage(eng);
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+
+    for (final cand in candidates) {
+      try {
+        final available = await _tts.isLanguageAvailable(cand);
+        if (available == true || available == 1) {
+          await _tts.setLanguage(cand);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    try {
+      await _tts.setLanguage(primaryLocale);
+    } catch (_) {}
+  }
+
   Future<void> speak({
     required String text,
     required String language,
@@ -191,25 +255,7 @@ class VoiceAudioService {
     await _ensureTtsInitialized();
     try {
       await _tts.stop();
-      final locale = resolveTtsLocale(language);
-      final altLocale = locale.replaceAll('-', '_');
-
-      // Set the target language directly on Android TTS (supports ta-IN, hi-IN, te-IN, etc.)
-      try {
-        final available = await _tts.isLanguageAvailable(locale);
-        if (available == true) {
-          await _tts.setLanguage(locale);
-        } else {
-          final altAvailable = await _tts.isLanguageAvailable(altLocale);
-          if (altAvailable == true) {
-            await _tts.setLanguage(altLocale);
-          } else {
-            await _tts.setLanguage(locale);
-          }
-        }
-      } catch (_) {
-        await _tts.setLanguage(locale);
-      }
+      await _configureTtsLanguage(language);
 
       _tts.setCompletionHandler(() {
         onComplete?.call();

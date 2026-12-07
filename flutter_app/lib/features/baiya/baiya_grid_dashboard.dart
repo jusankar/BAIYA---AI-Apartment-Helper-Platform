@@ -31,6 +31,9 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
   // Month filter for Tab 3 ("Report" - Monthly Income)
   String _selectedReportMonth = 'ALL';
 
+  // Local immediate override for Baiya's preferred voice & translation language
+  String? _selectedVoiceLangOverride;
+
   final VoiceAudioService _voiceService = VoiceAudioService();
 
   static const List<String> _supportedLanguages = [
@@ -101,7 +104,8 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
   Widget build(BuildContext context) {
     final repo = ref.watch(firestoreRepositoryProvider);
     final currentUser = ref.watch(loggedInUserProvider);
-    final baiyaLang = currentUser?.preferredLanguage ?? 'Hindi';
+    final baiyaLang =
+        _selectedVoiceLangOverride ?? currentUser?.preferredLanguage ?? 'Hindi';
     final aptId = currentUser?.apartmentId ?? '';
     final aptName = currentUser?.apartmentName.isNotEmpty == true
         ? currentUser!.apartmentName
@@ -809,9 +813,14 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                                 ),
                               ),
                               InkWell(
-                                onTap: () {
-                                  _voiceService.speak(
-                                    text: order.translatedText,
+                                onTap: () async {
+                                  final translated =
+                                      await repo.getTranslatedTextForOrder(
+                                    order,
+                                    baiyaLang,
+                                  );
+                                  await _voiceService.speak(
+                                    text: translated,
                                     language: baiyaLang,
                                   );
                                 },
@@ -1442,6 +1451,8 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
     AppUserModel? currentUser,
     String baiyaLang,
   ) {
+    final testPhrase = VoiceAudioService.sampleVoiceTestPhrase(baiyaLang);
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -1478,19 +1489,56 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                     label: Text(lang),
                     selected: selected,
                     onSelected: (_) async {
+                      setState(() {
+                        _selectedVoiceLangOverride = lang;
+                      });
                       if (currentUser != null) {
+                        final updatedUser =
+                            currentUser.copyWith(preferredLanguage: lang);
+                        ref.read(loggedInUserProvider.notifier).state =
+                            updatedUser;
                         await repo.updateUserLanguage(currentUser.uid, lang);
                         await ref
                             .read(authRepositoryProvider)
-                            .updatePersistedUser(
-                              currentUser.copyWith(preferredLanguage: lang),
-                            );
+                            .updatePersistedUser(updatedUser);
                       }
                     },
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Sample Voice Test Phrase ($baiyaLang):',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      testPhrase,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
                 height: 50,
@@ -1504,8 +1552,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
                   ),
                   onPressed: () {
                     _voiceService.speak(
-                      text:
-                          'नमस्ते भैया, आपका वॉयस स्पीकर सही काम कर रहा है।',
+                      text: testPhrase,
                       language: baiyaLang,
                     );
                   },

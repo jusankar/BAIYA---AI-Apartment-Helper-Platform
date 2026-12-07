@@ -36,6 +36,8 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
 
   final VoiceAudioService _voiceService = VoiceAudioService();
 
+  BaiyaFirestoreRepository get repo => ref.read(firestoreRepositoryProvider);
+
   static const List<String> _supportedLanguages = [
     'Hindi',
     'Tamil',
@@ -217,7 +219,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
           } else if (_selectedTabIndex == 1) {
             return _buildActiveJobsTab(repo, allOrders, baiyaLang);
           } else if (_selectedTabIndex == 2) {
-            return _buildWorkDonePaginatedTab(allOrders, baiyaLang);
+            return _buildWorkDonePaginatedTab(repo, allOrders, baiyaLang);
           } else if (_selectedTabIndex == 3) {
             return _buildMonthlyIncomeReportTab(
               allOrders,
@@ -661,6 +663,7 @@ class _BaiyaGridDashboardState extends ConsumerState<BaiyaGridDashboard> {
 
   /// TAB 2 (Requirement 3): Paginated "Work Done" Listing for Baiya
   Widget _buildWorkDonePaginatedTab(
+    BaiyaFirestoreRepository repo,
     List<WorkOrderModel> allOrders,
     String baiyaLang,
   ) {
